@@ -1,0 +1,928 @@
+window.__ModuleLoader__.load({
+  id: '@local/tunnel-console',
+  factory(require) {
+    const React = require('react')
+    const { useState, useEffect, useCallback, useSyncExternalStore } = React
+    const h = React.createElement
+
+    const DICT = {
+  "en": {
+    "errorPrefix": "Error: ",
+    "done": "Done",
+    "refresh": "Refresh",
+    "readFailed": "Read failed",
+    "operationFailed": "Operation failed",
+    "commandFailed": "Command failed",
+    "noSessionCmd": "No active session found; cannot run the command",
+    "unknown": "Unknown",
+    "unknownDevice": "Unknown device",
+    "remoteTitle": "Remote login long token",
+    "remoteSub": "Reads the owner login link containing the Host launch token; reusable until the Host restarts.",
+    "remoteNoService": "Remote connection service is unavailable on this page. Make sure you are signed in as owner and this address is a trusted host.",
+    "remoteReading": "Reading…",
+    "remoteRefreshLink": "Refresh link",
+    "remoteCopyLink": "Copy long-token link",
+    "remoteCopied": "Long-token link copied",
+    "remoteCopyFailed": "Error: copy failed, ",
+    "remoteNoLoginUrl": "Remote connection service returned no login link",
+    "remoteCannotRead": "Could not read the long-token link.",
+    "remoteLoading": "Reading the long-token link…",
+    "remoteHint": "The link is provided only to an owner on a trusted host address.",
+    "pairTitle": "Pairing requests",
+    "pairSub": "Review browser pairing requests awaiting owner approval and check the pairing code before deciding.",
+    "pairNoService": "Pairing service is unavailable on this page. Make sure you are signed in as owner.",
+    "pairServiceUnavailable": "Error: pairing approval service is unavailable",
+    "pairApprove": "Approve",
+    "pairDeny": "Deny",
+    "pairConfirm": "{label} pairing code {code}? Approving grants the requester full owner access.",
+    "pairApproveFailed": "Approval failed",
+    "pairApproveOk": "{label} succeeded{outcome}",
+    "pairApprovedMsg": "{label} pairing request {code}",
+    "pairProcessing": "Working…",
+    "pairIp": "IP: {ip}",
+    "pairRemaining": "{sec}s left",
+    "pairSource": "Source: {source}",
+    "pairCannotRead": "Could not read pairing requests.",
+    "pairEmpty": "No pending pairing requests.",
+    "pairHint": "Approving grants full owner access. Always check the pairing code shown on the requester's screen.",
+    "deviceTitle": "Device management",
+    "deviceSub": "View signed-in devices and sign out other devices.",
+    "deviceRefresh": "Refresh devices",
+    "deviceLoading": "Loading device list…",
+    "deviceFailed": "Could not load the device list. Click “Refresh devices” to retry.",
+    "deviceConfirmLogout": "Sign out “{name}”? That device will need to be authorized again.",
+    "deviceNoService": "Error: device hub service is unavailable",
+    "deviceRequestFailed": "Request failed",
+    "deviceRejected": "Sign-out rejected: {reason}",
+    "devicePartialFailed": "Error: some credentials could not be revoked ({issuers})",
+    "deviceLoggedOut": "Device signed out",
+    "deviceThDevice": "Device",
+    "deviceThKind": "Type",
+    "deviceThStatus": "Status",
+    "deviceThLastLogin": "Last login",
+    "deviceThSecure": "Security",
+    "deviceThActions": "Actions",
+    "deviceCurrent": "Current",
+    "devicePhone": "Phone",
+    "deviceBrowser": "Browser",
+    "deviceDesktop": "Desktop",
+    "deviceKindUnknown": "Unknown",
+    "deviceStatusPending": "Pending pairing",
+    "deviceStatusPreparing": "Preparing",
+    "deviceStatusOnline": "Online",
+    "deviceStatusOffline": "Offline",
+    "deviceTls": "TLS",
+    "deviceNonTls": "Non-TLS",
+    "deviceLogout": "Sign out",
+    "deviceEmpty": "No signed-in devices.",
+    "deviceHint": "Signing out revokes that device's access credentials. Pending devices must finish authorization first.",
+    "statusTitle": "Runtime status",
+    "cfInstalled": "CF installed",
+    "cfNotInstalled": "CF not installed",
+    "cfAuthorized": "CF certificate authorized",
+    "cfNotAuthorized": "CF certificate not authorized",
+    "znInstalled": "ZeroNews installed",
+    "znNotInstalled": "ZeroNews not installed",
+    "znAuthorized": "ZeroNews authorized",
+    "znNotAuthorized": "ZeroNews not signed in",
+    "statusWebPort": "DSH Web port",
+    "statusLaunchToken": "DSH launch token",
+    "statusTunnelId": "CF tunnel ID",
+    "statusCertPath": "Certificate path",
+    "statusZnClient": "ZeroNews client",
+    "statusZnState": "ZeroNews status",
+    "installTitle": "Install clients",
+    "installCf": "Install / update CF",
+    "installZn": "Install / update ZeroNews",
+    "installHint": "Already installed tools are not downloaded again. Use /tunnel-console cf-install force to force reinstall.",
+    "authTitle": "One-click authorization",
+    "authCf": "CF authorization",
+    "authZn": "ZeroNews authorization",
+    "authHint": "Authorization opens the provider console in your browser; click Refresh when done.",
+    "shortTitle": "Web short tokens",
+    "shortSub": "5-digit codes with a custom lifetime. Public visitors enter the short token before DSH.",
+    "shortCode": "5-digit code",
+    "shortPlaceholder": "Leave blank to generate",
+    "shortRandom": "Generate",
+    "shortMinutes": "Lifetime (minutes)",
+    "shortAdd": "Add short token",
+    "shortThCode": "Code",
+    "shortThDuration": "Lifetime",
+    "shortThExpires": "Expires",
+    "shortThStatus": "Status",
+    "shortMinutesText": "{n} min",
+    "shortNever": "Never",
+    "shortActive": "Active",
+    "shortDisabled": "Disabled",
+    "shortRenew": "Renew",
+    "shortEnable": "Enable",
+    "shortDisable": "Disable",
+    "shortDelete": "Delete",
+    "shortEmpty": "No web short tokens. Once added, public access requires a 5-digit code.",
+    "shortHint": "Short tokens are checked by the local proxy and expire immediately when deleted. Use the hostname configured in your Cloudflare Tunnel.",
+    "tokenTitle": "Token management",
+    "tokenSub": "Only the first and last four characters are shown; applying a token replaces the active configuration.",
+    "tokenPlatform": "Platform",
+    "tokenName": "Name",
+    "tokenValue": "Token",
+    "tokenPlaceholder": "Paste token",
+    "tokenClientId": "Client ID (optional)",
+    "tokenSave": "Save token",
+    "tokenSystem": "System",
+    "tokenApply": "Apply",
+    "tokenDelete": "Delete",
+    "tokenEmpty": "No tokens. You can also paste a tunnel token after authorizing.",
+    "domainTitle": "Domain / port mappings",
+    "domainName": "Domain",
+    "domainPort": "Local port",
+    "domainType": "Type",
+    "domainAdd": "Add mapping",
+    "domainDelete": "Delete",
+    "domainEmpty": "No domain mappings.",
+    "noMainSession": "No recognizable main session on this page; open a conversation and try again."
+  },
+  "zh": {
+    "errorPrefix": "错误：",
+    "done": "完成",
+    "refresh": "刷新",
+    "readFailed": "读取失败",
+    "operationFailed": "操作失败",
+    "commandFailed": "命令执行失败",
+    "noSessionCmd": "未找到当前会话，无法执行命令",
+    "unknown": "未知",
+    "unknownDevice": "未知设备",
+    "remoteTitle": "远程登录长令牌",
+    "remoteSub": "读取 owner 登录链接，其中包含 Host 启动令牌；Host 重启前可重复使用。",
+    "remoteNoService": "当前页面无法访问远程连接服务，请确认已登录 owner 且该地址为可信主机。",
+    "remoteReading": "读取中",
+    "remoteRefreshLink": "刷新链接",
+    "remoteCopyLink": "复制长令牌链接",
+    "remoteCopied": "长令牌链接已复制",
+    "remoteCopyFailed": "错误：复制失败，",
+    "remoteNoLoginUrl": "远程连接服务未返回登录链接",
+    "remoteCannotRead": "无法读取长令牌链接。",
+    "remoteLoading": "正在读取长令牌链接…",
+    "remoteHint": "只有 owner 且访问地址通过可信 Host 检查时，远程连接服务才会提供该链接。",
+    "pairTitle": "配对申请",
+    "pairSub": "查看等待 owner 批准的浏览器配对申请，并核对配对码后决定。",
+    "pairNoService": "当前页面无法访问配对申请服务，请确认已登录 owner。",
+    "pairServiceUnavailable": "错误：配对审批服务不可用",
+    "pairApprove": "批准",
+    "pairDeny": "拒绝",
+    "pairConfirm": "{label}配对码 {code}？批准后将授予对方完整 owner 访问权限。",
+    "pairApproveFailed": "审批失败",
+    "pairApproveOk": "{label}成功{outcome}",
+    "pairApprovedMsg": "{label}配对申请 {code}",
+    "pairProcessing": "处理中",
+    "pairIp": "IP：{ip}",
+    "pairRemaining": "剩余 {sec} 秒",
+    "pairSource": "来源：{source}",
+    "pairCannotRead": "无法读取配对申请。",
+    "pairEmpty": "暂无待批准的配对申请。",
+    "pairHint": "批准会授予对方完整 owner 访问权限，请务必核对申请者屏幕上显示的配对码。",
+    "deviceTitle": "设备管理",
+    "deviceSub": "查看已登录设备，并让其他设备退出登录。",
+    "deviceRefresh": "刷新设备",
+    "deviceLoading": "正在读取设备列表…",
+    "deviceFailed": "无法读取设备列表，请点“刷新设备”重试。",
+    "deviceConfirmLogout": "确定要让「{name}」退出登录吗？该设备需要重新授权才能访问。",
+    "deviceNoService": "错误：设备管理服务不可用",
+    "deviceRequestFailed": "请求失败",
+    "deviceRejected": "退出被拒绝：{reason}",
+    "devicePartialFailed": "错误：部分凭据撤销失败（{issuers}）",
+    "deviceLoggedOut": "设备已退出登录",
+    "deviceThDevice": "设备",
+    "deviceThKind": "类型",
+    "deviceThStatus": "状态",
+    "deviceThLastLogin": "最近登录",
+    "deviceThSecure": "安全",
+    "deviceThActions": "操作",
+    "deviceCurrent": "当前",
+    "devicePhone": "手机",
+    "deviceBrowser": "浏览器",
+    "deviceDesktop": "桌面",
+    "deviceKindUnknown": "未知",
+    "deviceStatusPending": "待配对",
+    "deviceStatusPreparing": "准备中",
+    "deviceStatusOnline": "在线",
+    "deviceStatusOffline": "离线",
+    "deviceTls": "TLS",
+    "deviceNonTls": "非 TLS",
+    "deviceLogout": "退出登录",
+    "deviceEmpty": "暂无已登录设备。",
+    "deviceHint": "退出登录会撤销该设备的访问凭据；正在配对的设备需先完成授权。",
+    "statusTitle": "运行状态",
+    "cfInstalled": "CF 已安装",
+    "cfNotInstalled": "CF 未安装",
+    "cfAuthorized": "CF 证书 已授权",
+    "cfNotAuthorized": "CF 证书 未授权",
+    "znInstalled": "ZeroNews 已安装",
+    "znNotInstalled": "ZeroNews 未安装",
+    "znAuthorized": "ZeroNews 已授权",
+    "znNotAuthorized": "ZeroNews 未登录",
+    "statusWebPort": "DSH Web 端口",
+    "statusLaunchToken": "DSH 启动令牌",
+    "statusTunnelId": "CF 隧道 ID",
+    "statusCertPath": "证书路径",
+    "statusZnClient": "ZeroNews 客户端",
+    "statusZnState": "ZeroNews 状态",
+    "installTitle": "安装客户端",
+    "installCf": "安装 / 更新 CF",
+    "installZn": "安装 / 更新 ZeroNews",
+    "installHint": "已安装时不会重复下载；强制重装可用命令 /tunnel-console cf-install force。",
+    "authTitle": "一键授权",
+    "authCf": "CF 授权",
+    "authZn": "ZeroNews 授权",
+    "authHint": "授权会在浏览器打开控制台；完成后点“刷新”。",
+    "shortTitle": "网页短令牌",
+    "shortSub": "5 位验证码，设置有效时长；公网访问时先验证短令牌，再进入 DSH。",
+    "shortCode": "5 位令牌码",
+    "shortPlaceholder": "留空随机生成",
+    "shortRandom": "随机生成",
+    "shortMinutes": "有效时长（分钟）",
+    "shortAdd": "添加短令牌",
+    "shortThCode": "令牌码",
+    "shortThDuration": "时长",
+    "shortThExpires": "到期",
+    "shortThStatus": "状态",
+    "shortMinutesText": "{n} 分钟",
+    "shortNever": "长期",
+    "shortActive": "有效",
+    "shortDisabled": "停用",
+    "shortRenew": "续时",
+    "shortEnable": "启用",
+    "shortDisable": "停用",
+    "shortDelete": "删除",
+    "shortEmpty": "暂无网页短令牌。添加后公网访问将要求输入 5 位验证码。",
+    "shortHint": "短令牌由本机代理校验；删除或过期后立即失效。公网域名以 Cloudflare Tunnel 配置为准。",
+    "tokenTitle": "令牌管理",
+    "tokenSub": "令牌仅显示前后四位，应用时可覆盖当前配置。",
+    "tokenPlatform": "平台",
+    "tokenName": "名称",
+    "tokenValue": "令牌",
+    "tokenPlaceholder": "粘贴令牌",
+    "tokenClientId": "Client ID（可选）",
+    "tokenSave": "保存令牌",
+    "tokenSystem": "系统",
+    "tokenApply": "应用",
+    "tokenDelete": "删除",
+    "tokenEmpty": "暂无令牌。授权后也可手动粘贴隧道令牌。",
+    "domainTitle": "域名 / 端口映射",
+    "domainName": "域名",
+    "domainPort": "本地端口",
+    "domainType": "类型",
+    "domainAdd": "添加映射",
+    "domainDelete": "删除",
+    "domainEmpty": "暂无域名映射。",
+    "noMainSession": "当前页面没有可识别的主会话；请打开一个对话后重试。"
+  }
+}
+    const tr = ctx => {
+      const bind = ctx?.locale?.bind
+      return bind ? bind('tunnelConsole') : ((key, params) => {
+        const lang = typeof document !== 'undefined' && /^zh/i.test(document.documentElement?.lang || '') ? 'zh' : 'en'
+        const template = DICT[lang]?.[key] ?? DICT.en[key] ?? key
+        return params ? template.replace(/\{(\w+)\}/g, (m, name) => name in params ? String(params[name]) : m) : template
+      })
+    }
+
+    const styles = {
+      page: { display: 'flex', flexDirection: 'column', gap: 14, padding: '2px 0 16px' },
+      header: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
+      headerTitle: { margin: 0, fontSize: 16, fontWeight: 650 },
+      headerDesc: { margin: '4px 0 0', fontSize: 12, opacity: .68, lineHeight: 1.5 },
+      card: { border: '1px solid var(--dsh-border, #30363d)', borderRadius: 12, padding: 14, background: 'var(--dsh-panel, transparent)' },
+      cardHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 },
+      title: { margin: 0, fontSize: 13, fontWeight: 600 },
+      sub: { margin: '3px 0 0', fontSize: 11, opacity: .6 },
+      grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 },
+      row: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+      field: { display: 'flex', flexDirection: 'column', gap: 5, minWidth: 120, flex: '1 1 150px' },
+      label: { fontSize: 11, opacity: .72 },
+      input: { padding: '7px 9px', borderRadius: 7, border: '1px solid var(--dsh-border, #30363d)', background: 'var(--dsh-input, rgba(255,255,255,.03))', color: 'inherit', minWidth: 0, fontSize: 12 },
+      button: { padding: '7px 12px', borderRadius: 7, border: '1px solid #1f6feb', background: '#1f6feb', color: '#fff', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 },
+      ghost: { padding: '7px 12px', borderRadius: 7, border: '1px solid var(--dsh-border, #30363d)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 },
+      danger: { padding: '4px 8px', borderRadius: 6, border: '1px solid #8b2c2c', background: 'transparent', color: '#f85149', cursor: 'pointer', fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 },
+      text: { fontSize: 12, lineHeight: 1.55, wordBreak: 'break-all' },
+      muted: { fontSize: 11, opacity: .66, lineHeight: 1.5 },
+      error: { fontSize: 12, color: '#f85149' },
+      badge: { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', borderRadius: 999, fontSize: 11, border: '1px solid var(--dsh-border, #30363d)', background: 'rgba(127,127,127,.08)' },
+      badgeOk: { borderColor: '#238636', color: '#3fb950', background: 'rgba(35,134,54,.1)' },
+      badgeOff: { borderColor: '#8b2c2c', color: '#f85149', background: 'rgba(139,44,44,.1)' },
+      statusGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginTop: 10 },
+      statusRow: { padding: '8px 10px', borderRadius: 8, background: 'rgba(127,127,127,.06)', fontSize: 11 },
+      statusKey: { opacity: .65, display: 'block', marginBottom: 3 },
+      statusVal: { fontSize: 12, wordBreak: 'break-all' },
+      tableWrap: { width: '100%', maxWidth: '100%', overflowX: 'auto', marginTop: 10 },
+      table: { width: '100%', borderCollapse: 'collapse', fontSize: 11, tableLayout: 'fixed' },
+      th: { textAlign: 'left', borderBottom: '1px solid var(--dsh-border, #30363d)', padding: '6px 8px', opacity: .7, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+      td: { borderBottom: '1px solid var(--dsh-border, #30363d)', padding: '6px 8px', verticalAlign: 'middle', overflowWrap: 'anywhere', wordBreak: 'break-word' },
+      actionCell: { position: 'sticky', right: 0, background: 'var(--dsh-panel, #161b22)', whiteSpace: 'nowrap', textAlign: 'right', zIndex: 1 },
+      pairList: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10, minWidth: 0 },
+      pairItem: { border: '1px solid var(--dsh-border, #30363d)', borderRadius: 8, padding: '9px 10px', background: 'rgba(127,127,127,.05)', minWidth: 0, overflow: 'hidden' },
+      pairTop: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'nowrap', minWidth: 0 },
+      pairMeta: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 },
+      pairSub: { fontSize: 11, opacity: .72, whiteSpace: 'nowrap' },
+      pairAuthority: { marginTop: 6, fontSize: 11, opacity: .62, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' },
+      pairActions: { display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, whiteSpace: 'nowrap' },
+      mono: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 11 },
+      empty: { marginTop: 10, padding: '10px 12px', borderRadius: 8, fontSize: 11, opacity: .65, background: 'rgba(127,127,127,.06)' },
+      toast: { padding: '8px 12px', borderRadius: 8, fontSize: 12, background: 'rgba(31,111,235,.12)', border: '1px solid rgba(31,111,235,.35)' },
+      toastError: { background: 'rgba(248,81,73,.1)', borderColor: 'rgba(248,81,73,.4)' },
+      hint: { marginTop: 8, fontSize: 11, opacity: .58, lineHeight: 1.5 },
+    }
+
+    function call(ctx, sessionId, action, t) {
+      if (!sessionId) return Promise.reject(new Error(t('noSessionCmd')))
+      return ctx.remote.commands.execute(sessionId, `/tunnel-console ${action}`, []).then(result => {
+        if (!result || !result.ok) throw new Error(result?.error?.message ?? t('commandFailed'))
+        const inner = result.value?.result
+        if (inner?.kind === 'error') throw new Error(inner.text ?? t('operationFailed'))
+        return inner?.text ?? ''
+      })
+    }
+
+    function Badge({ ok, children }) {
+      return h('span', { style: { ...styles.badge, ...(ok ? styles.badgeOk : styles.badgeOff) } }, children)
+    }
+
+    function RemoteAccessCard({ ctx, setMessage }) {
+      const t = tr(ctx)
+      const [url, setUrl] = useState('')
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState(false)
+
+      const load = useCallback(async () => {
+        const remote = ctx.remote?.remoteConnection
+        if (!remote?.loginUrl) {
+          setError(t('remoteNoService'))
+          return
+        }
+        setBusy(true)
+        setError('')
+        try {
+          const result = await remote.loginUrl()
+          if (result?.ok === false) throw new Error(result?.error?.message ?? t('readFailed'))
+          const value = typeof result === 'string' ? result : result?.value
+          if (typeof value !== 'string' || !value) throw new Error(t('remoteNoLoginUrl'))
+          setUrl(value)
+        } catch (caught) {
+          setError(caught?.message ?? String(caught))
+        } finally {
+          setBusy(false)
+        }
+      }, [ctx])
+
+      useEffect(() => {
+        void load()
+      }, [load])
+
+      const copy = async () => {
+        if (!url) return
+        try {
+          await navigator.clipboard.writeText(url)
+          setMessage(t('remoteCopied'))
+        } catch (caught) {
+          setMessage(t('errorPrefix') + t('remoteCopyFailed') + (caught?.message ?? String(caught)))
+        }
+      }
+
+      return h('div', { style: styles.card },
+        h('div', { style: styles.cardHead },
+          h('div', null,
+            h('h3', { style: styles.title }, t('remoteTitle')),
+            h('p', { style: styles.sub }, t('remoteSub')),
+          ),
+          h('button', { style: styles.ghost, onClick: () => void load(), disabled: busy }, busy ? t('remoteReading') : t('remoteRefreshLink')),
+        ),
+        error ? h('div', { style: styles.error }, error) : null,
+        url
+          ? h('div', null,
+            h('div', { style: { ...styles.text, ...styles.mono, userSelect: 'text' } }, url),
+            h('div', { style: { ...styles.row, marginTop: 8 } },
+              h('button', { style: styles.button, onClick: () => void copy() }, t('remoteCopyLink')),
+            ),
+          )
+          : h('div', { style: styles.empty }, error ? t('remoteCannotRead') : t('remoteLoading')),
+        h('div', { style: styles.hint }, t('remoteHint')),
+      )
+    }
+
+    function PairingCard({ ctx, setMessage }) {
+      const t = tr(ctx)
+      const [requests, setRequests] = useState([])
+      const [pollMs, setPollMs] = useState(2000)
+      const [error, setError] = useState('')
+      const [notice, setNotice] = useState('')
+      const [busyId, setBusyId] = useState('')
+
+      const load = useCallback(async signal => {
+        const remote = ctx.remote?.remoteConnection
+        if (!remote?.pairingRequests) {
+          setError(t('pairNoService'))
+          return
+        }
+        const controller = signal ?? new AbortController()
+        try {
+          const result = await remote.pairingRequests(controller.signal)
+          if (result?.ok === false) throw new Error(result?.error?.message ?? t('readFailed'))
+          const value = result?.value ?? result
+          let list = Array.isArray(value?.requests) ? value.requests : []
+          try {
+            const ipRes = await fetch('/__pairing-ips', { signal: controller.signal, cache: 'no-store' })
+            if (ipRes.ok) {
+              const map = await ipRes.json()
+              list = list.map(item => {
+                const hit = map?.[item.id] ?? map?.[item.code]
+                const current = String(item.sourceIp ?? '')
+                if (hit?.ip && (!current || /^(127\.|::1|localhost)/i.test(current))) {
+                  return { ...item, sourceIp: hit.ip, authority: hit.authority ?? item.authority }
+                }
+                return item
+              })
+            }
+          } catch {}
+          setRequests(list)
+          setPollMs(Number(value?.pollIntervalMs) > 0 ? Number(value.pollIntervalMs) : 2000)
+          setError('')
+        } catch (caught) {
+          if (!controller.signal.aborted) setError(caught?.message ?? String(caught))
+        }
+      }, [ctx])
+
+      useEffect(() => {
+        let active = true
+        const controller = new AbortController()
+        const tick = () => {
+          if (!active) return
+          void load(controller.signal)
+        }
+        tick()
+        const timer = setInterval(tick, pollMs)
+        return () => {
+          active = false
+          controller.abort()
+          clearInterval(timer)
+        }
+      }, [load, pollMs])
+
+      const decide = async (request, decision) => {
+        const remote = ctx.remote?.remoteConnection
+        const label = decision === 'allow' ? t('pairApprove') : t('pairDeny')
+        if (!remote?.decidePairing) {
+          setMessage(t('pairServiceUnavailable'))
+          return
+        }
+        if (!window.confirm(t('pairConfirm', { label, code: request.code }))) return
+        setBusyId(request.id)
+        setNotice('')
+        try {
+          const result = await remote.decidePairing(request.id, decision, new AbortController().signal)
+          if (result?.ok === false) throw new Error(result?.error?.message ?? t('pairApproveFailed'))
+          const outcome = result?.value ?? result
+          setNotice(t('pairApproveOk', { label, outcome: outcome ? ` (${outcome})` : '' }))
+          setMessage(t('pairApprovedMsg', { label, code: request.code }))
+          await load()
+        } catch (caught) {
+          setMessage(t('errorPrefix') + (caught?.message ?? String(caught)))
+        } finally {
+          setBusyId('')
+        }
+      }
+
+      return h('div', { style: styles.card },
+        h('div', { style: styles.cardHead },
+          h('div', null,
+            h('h3', { style: styles.title }, t('pairTitle')),
+            h('p', { style: styles.sub }, t('pairSub')),
+          ),
+          h('button', { style: styles.ghost, onClick: () => void load() }, t('refresh')),
+        ),
+        error ? h('div', { style: styles.error }, error) : null,
+        notice ? h('div', { style: styles.toast }, notice) : null,
+        requests.length
+          ? h('div', { style: styles.pairList }, requests.map(request => h('div', { key: request.id, style: styles.pairItem },
+              h('div', { style: styles.pairTop },
+                h('div', { style: styles.pairMeta },
+                  h('span', { style: { ...styles.badge, ...styles.mono } }, request.code),
+                  h('span', { style: styles.pairSub }, t('pairIp', { ip: request.sourceIp || t('unknown') })),
+                  h('span', { style: styles.pairSub }, request.expiresInMs ? t('pairRemaining', { sec: Math.max(0, Math.ceil(request.expiresInMs / 1000)) }) : '—'),
+                ),
+                h('div', { style: styles.pairActions },
+                  h('button', {
+                    style: styles.button,
+                    disabled: busyId === request.id,
+                    onClick: () => void decide(request, 'allow'),
+                  }, busyId === request.id ? t('pairProcessing') : t('pairApprove')),
+                  h('button', {
+                    style: styles.danger,
+                    disabled: busyId === request.id,
+                    onClick: () => void decide(request, 'deny'),
+                  }, t('pairDeny')),
+                ),
+              ),
+              h('div', { style: styles.pairAuthority, title: request.authority || '—' }, t('pairSource', { source: request.authority || '—' })),
+            )))
+          : h('div', { style: styles.empty }, error ? t('pairCannotRead') : t('pairEmpty')),
+        h('div', { style: styles.hint }, t('pairHint')),
+      )
+    }
+
+    function deviceName(device, t) {
+      const platform = device.platform
+      if (device.model) return device.model
+      if (device.browser?.name && platform) return `${device.browser.name} · ${platform}`
+      if (device.browser?.name) return device.browser.name
+      if (platform) return platform
+      return device.kind || t('unknownDevice')
+    }
+
+    function devicePresence(device, t) {
+      const states = device.states ?? []
+      const [admission] = states
+      if (states.length === 1 && admission?.source === 'dsh/admission') {
+        if (admission.status === 'pending') return t('deviceStatusPending')
+        if (admission.status === 'preparing') return t('deviceStatusPreparing')
+      }
+      if (states.some(state => state.source === 'dsh/gateway' && state.status === 'live')) return t('deviceStatusOnline')
+      if (states.length > 0 && states.every(state => state.source === 'dsh/gateway' && state.status === 'disconnected')) return t('deviceStatusOffline')
+      return t('unknown')
+    }
+
+    function DeviceCard({ deviceHubRef, useResource, setMessage, ctx }) {
+      const t = tr(ctx)
+      const [retry, setRetry] = useState(0)
+      const directory = useResource ? useResource(`dsh-resource://device-hub/devices?retry=${String(retry)}`) : null
+      const list = directory?.status === 'live' ? directory.value : undefined
+      const devices = list?.devices
+        ? [...list.devices].sort((a, b) =>
+          Number(b.id === list.currentDeviceId) - Number(a.id === list.currentDeviceId) ||
+          (b.lastLoginAt ?? -Infinity) - (a.lastLoginAt ?? -Infinity))
+        : []
+
+      const logout = async device => {
+        const name = deviceName(device, t)
+        if (!window.confirm(t('deviceConfirmLogout', { name }))) return
+        const remote = deviceHubRef?.current
+        if (!remote?.requestLogout) {
+          setMessage(t('deviceNoService'))
+          return
+        }
+        try {
+          const response = await remote.requestLogout(device.id)
+          if (!response?.ok) throw new Error(response?.error?.message ?? response?.error?.code ?? t('deviceRequestFailed'))
+          const result = response.value
+          if (result?.status === 'rejected') throw new Error(t('deviceRejected', { reason: result.reason }))
+          if (result?.status === 'failed') {
+            const failed = (result.issuers ?? []).filter(item => item.state !== 'revoked')
+            setMessage(failed.length ? t('devicePartialFailed', { issuers: failed.map(item => item.issuer).join(', ') }) : t('deviceLoggedOut'))
+          } else {
+            setMessage(t('deviceLoggedOut'))
+          }
+          setRetry(value => value + 1)
+        } catch (error) {
+          setMessage(t('errorPrefix') + (error?.message ?? String(error)))
+        }
+      }
+
+      return h('div', { style: styles.card },
+        h('div', { style: styles.cardHead },
+          h('div', null, h('h3', { style: styles.title }, t('deviceTitle')), h('p', { style: styles.sub }, t('deviceSub'))),
+          h('button', { style: styles.ghost, onClick: () => setRetry(value => value + 1) }, t('deviceRefresh')),
+        ),
+        directory?.status === 'loading'
+          ? h('div', { style: styles.empty }, t('deviceLoading'))
+          : null,
+        directory?.status === 'failed' || directory?.status === 'none'
+          ? h('div', { style: styles.error }, t('deviceFailed'))
+          : null,
+        directory?.status !== 'live'
+          ? null
+          : devices.length
+            ? h('div', { style: styles.tableWrap }, h('table', { style: styles.table },
+              h('thead', null, h('tr', null,
+                h('th', { style: styles.th }, t('deviceThDevice')), h('th', { style: styles.th }, t('deviceThKind')),
+                h('th', { style: styles.th }, t('deviceThStatus')), h('th', { style: styles.th }, t('deviceThLastLogin')),
+                h('th', { style: styles.th }, t('deviceThSecure')), h('th', { style: { ...styles.th, ...styles.actionCell } }, t('deviceThActions')),
+              )),
+              h('tbody', null, devices.map(device => {
+                const current = device.id === list.currentDeviceId
+                return h('tr', { key: device.id },
+                  h('td', { style: styles.td }, deviceName(device, t), current ? h('span', { style: { ...styles.badge, marginLeft: 6 } }, t('deviceCurrent')) : null),
+                  h('td', { style: styles.td }, device.kind === 'phone' ? t('devicePhone') : device.kind === 'browser' ? t('deviceBrowser') : device.kind === 'desktop' ? t('deviceDesktop') : device.kind || t('deviceKindUnknown')),
+                  h('td', { style: styles.td }, h(Badge, { ok: devicePresence(device, t) === t('deviceStatusOnline') }, devicePresence(device, t))),
+                  h('td', { style: styles.td }, device.lastLoginAt ? new Date(device.lastLoginAt).toLocaleString() : '—'),
+                  h('td', { style: styles.td }, device.secure ? t('deviceTls') : t('deviceNonTls')),
+                  h('td', { style: { ...styles.td, ...styles.actionCell } }, current ? '—' :
+                    h('button', {
+                      style: styles.danger,
+                      disabled: devicePresence(device, t) === t('deviceStatusPending'),
+                      onClick: () => void logout(device),
+                    }, t('deviceLogout'))),
+                )
+              })),
+            ))
+            : h('div', { style: styles.empty }, t('deviceEmpty')),
+        h('div', { style: styles.hint }, t('deviceHint')),
+      )
+    }
+
+    function Section(props) {
+      const ctx = props.ctx
+      const t = tr(ctx)
+      const useSessions = props.useSessions
+      const sessionId = useSessions(state => {
+        const rows = Object.values(state?.byId ?? {})
+        return rows.find(candidate => (candidate.retainedBy?.mainView ?? 0) > 0)?.id
+          ?? state?.ids?.[0]
+          ?? rows[0]?.id
+      })
+
+      const [status, setStatus] = useState(null)
+      const [message, setMessage] = useState('')
+      const [busy, setBusy] = useState('')
+      const [tokenProvider, setTokenProvider] = useState('cf')
+      const [tokenName, setTokenName] = useState('main')
+      const [tokenValue, setTokenValue] = useState('')
+      const [tokenClientId, setTokenClientId] = useState('')
+      const [domainProvider, setDomainProvider] = useState('cf')
+      const [domain, setDomain] = useState('')
+      const [port, setPort] = useState('')
+      const [domainType, setDomainType] = useState('https')
+      const [webTokenCode, setWebTokenCode] = useState('')
+      const [webTokenMinutes, setWebTokenMinutes] = useState('60')
+
+      const invoke = useCallback(async (action, label) => {
+        setBusy(label ?? action)
+        setMessage('')
+        try {
+          const text = await call(ctx, sessionId, action, t)
+          setMessage(text || t('done'))
+          return text
+        } catch (error) {
+          setMessage(t('errorPrefix') + (error?.message ?? String(error)))
+          return ''
+        } finally {
+          setBusy('')
+        }
+      }, [ctx, sessionId])
+
+      const refresh = useCallback(async () => {
+        const text = await invoke('status', t('refresh'))
+        if (!text) return
+        try {
+          setStatus(JSON.parse(text))
+          setMessage('')
+        } catch {
+          setStatus({ raw: text })
+        }
+      }, [invoke])
+
+      useEffect(() => {
+        if (sessionId) void refresh()
+      }, [sessionId, refresh])
+
+      const afterChange = async action => {
+        const text = await invoke(action)
+        if (!message.startsWith(t('errorPrefix'))) {
+          await refresh()
+          setMessage(t('done'))
+        }
+      }
+
+      const randomCode = () => {
+        const bytes = new Uint32Array(1)
+        window.crypto.getRandomValues(bytes)
+        setWebTokenCode(String(10000 + (bytes[0] % 90000)))
+      }
+
+      const tokens = Array.isArray(status?.tokens) ? status.tokens : []
+      const domains = Array.isArray(status?.domains) ? status.domains : []
+      const cf = status?.cloudflare ?? {}
+      const zn = status?.zeronews ?? {}
+      const znLogin = zn.status?.login === true || zn.status?.loggedIn === true
+      const web = status?.web ?? {}
+
+      return h('div', { style: styles.page },
+        h('div', { style: styles.header },
+          h('div', null,
+            h('h2', { style: styles.headerTitle }, 'DSH Tunnel Console'),
+            h('p', { style: styles.headerDesc }, t('headerDesc')),
+          ),
+          h('button', { style: styles.ghost, onClick: () => void refresh(), disabled: !!busy }, busy || t('refresh')),
+        ),
+
+        h('div', { style: styles.card },
+          h('div', { style: styles.cardHead },
+            h('div', null, h('h3', { style: styles.title }, t('statusTitle'))),
+            h('div', { style: styles.row },
+              h(Badge, { ok: !!cf.executable }, t(cf.executable ? 'cfInstalled' : 'cfNotInstalled')),
+              h(Badge, { ok: !!cf.certificate }, t(cf.certificate ? 'cfAuthorized' : 'cfNotAuthorized')),
+              h(Badge, { ok: !!zn.executable }, t(zn.executable ? 'znInstalled' : 'znNotInstalled')),
+              h(Badge, { ok: znLogin }, t(znLogin ? 'znAuthorized' : 'znNotAuthorized')),
+            ),
+          ),
+          status?.raw
+            ? h('pre', { style: styles.text }, status.raw)
+            : h('div', { style: styles.statusGrid },
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusWebPort')), h('span', { style: styles.statusVal, ...styles.mono }, web.port ? String(web.port) : '—')),
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusLaunchToken')), h('span', { style: styles.statusVal, ...styles.mono }, web.token ? `${String(web.token).slice(0, 4)}…${String(web.token).slice(-4)}` : '—')),
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusTunnelId')), h('span', { style: styles.statusVal, ...styles.mono }, cf.config?.tunnel || '—')),
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, 'cloudflared'), h('span', { style: styles.statusVal }, cf.executable || '—')),
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusCertPath')), h('span', { style: styles.statusVal, ...styles.mono }, cf.certificatePath || '—')),
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusZnClient')), h('span', { style: styles.statusVal }, zn.executable || '—')),
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusZnState')), h('span', { style: styles.statusVal }, zn.status ? JSON.stringify(zn.status).slice(0, 200) : '—')),
+            ),
+        ),
+
+        h('div', { style: styles.grid },
+          h('div', { style: styles.card },
+            h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('installTitle')))),
+            h('div', { style: styles.row },
+              h('button', { style: styles.button, onClick: () => void afterChange('cf-install'), disabled: !!busy }, t('installCf')),
+              h('button', { style: styles.button, onClick: () => void afterChange('zn-install'), disabled: !!busy }, t('installZn')),
+            ),
+            h('div', { style: styles.hint }, t('installHint')),
+          ),
+          h('div', { style: styles.card },
+            h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('authTitle')))),
+            h('div', { style: styles.row },
+              h('button', { style: styles.button, onClick: () => void invoke('cf-login', t('authCf')), disabled: !!busy }, t('authCf')),
+              h('button', { style: styles.button, onClick: () => void invoke('zn-login', t('authZn')), disabled: !!busy }, t('authZn')),
+            ),
+            h('div', { style: styles.hint }, t('authHint')),
+          ),
+          h(RemoteAccessCard, { ctx, setMessage }),
+          h(PairingCard, { ctx, setMessage }),
+        ),
+
+        h('div', { style: styles.card },
+          h('div', { style: styles.cardHead },
+            h('div', null, h('h3', { style: styles.title }, t('shortTitle')), h('p', { style: styles.sub }, t('shortSub'))),
+          ),
+          h('div', { style: styles.row },
+            h('label', { style: styles.field }, h('span', { style: styles.label }, t('shortCode')),
+              h('input', { style: styles.input, value: webTokenCode, onChange: e => setWebTokenCode(e.target.value.replace(/\D/g, '').slice(0, 5)), placeholder: t('shortPlaceholder'), inputMode: 'numeric' }),
+            ),
+            h('button', { style: styles.ghost, onClick: randomCode }, t('shortRandom')),
+            h('label', { style: styles.field }, h('span', { style: styles.label }, t('shortMinutes')),
+              h('input', { style: styles.input, value: webTokenMinutes, onChange: e => setWebTokenMinutes(e.target.value.replace(/\D/g, '')), inputMode: 'numeric' }),
+            ),
+            h('button', {
+              style: styles.button,
+              disabled: !!busy || !/^\d+$/.test(webTokenMinutes) || Number(webTokenMinutes) < 1,
+              onClick: () => void afterChange(`web-token-add ${webTokenCode.trim() || 'random'} ${webTokenMinutes.trim()}`).then(() => setWebTokenCode('')),
+            }, t('shortAdd')),
+          ),
+          (status?.webTokens ?? []).length
+            ? h('div', { style: styles.tableWrap }, h('table', { style: styles.table },
+              h('thead', null, h('tr', null,
+                h('th', { style: styles.th }, t('shortThCode')), h('th', { style: styles.th }, t('shortThDuration')), h('th', { style: styles.th }, t('shortThExpires')), h('th', { style: styles.th }, t('shortThStatus')), h('th', { style: { ...styles.th, ...styles.actionCell } }, t('deviceThActions')),
+              )),
+              h('tbody', null, status.webTokens.map(item => h('tr', { key: item.id },
+                h('td', { style: { ...styles.td, ...styles.mono } }, item.code),
+                h('td', { style: styles.td }, t('shortMinutesText', { n: item.minutes })),
+                h('td', { style: styles.td }, item.expiresAt ? new Date(item.expiresAt).toLocaleString() : t('shortNever')),
+                h('td', { style: styles.td }, h(Badge, { ok: item.active }, item.active ? t('shortActive') : t('shortDisabled'))),
+                h('td', { style: { ...styles.td, ...styles.actionCell } },
+                  h('button', { style: styles.ghost, onClick: () => void afterChange(`web-token-renew ${item.id}`) }, t('shortRenew')),
+                  h('button', { style: styles.ghost, onClick: () => void afterChange(`web-token-toggle ${item.id} ${item.active ? 'off' : 'on'}`) }, item.active ? t('shortDisable') : t('shortEnable')),
+                  h('button', { style: styles.danger, onClick: () => void afterChange(`web-token-delete ${item.id}`) }, t('shortDelete')),
+                ),
+              ))),
+            ))
+            : h('div', { style: styles.empty }, t('shortEmpty')),
+          h('div', { style: styles.hint }, t('shortHint')),
+        ),
+
+        h('div', { style: styles.card },
+          h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('tokenTitle')), h('p', { style: styles.sub }, t('tokenSub')))),
+          h('div', { style: styles.row },
+            h('label', { style: styles.field }, h('span', { style: styles.label }, t('tokenPlatform')),
+              h('select', { style: styles.input, value: tokenProvider, onChange: e => setTokenProvider(e.target.value) },
+                h('option', { value: 'cf' }, 'Cloudflare'), h('option', { value: 'zn' }, 'ZeroNews'),
+              ),
+            ),
+            h('label', { style: styles.field }, h('span', { style: styles.label }, t('tokenName')),
+              h('input', { style: styles.input, value: tokenName, onChange: e => setTokenName(e.target.value) }),
+            ),
+            h('label', { style: styles.field }, h('span', { style: styles.label }, t('tokenValue')),
+              h('input', { style: styles.input, type: 'password', value: tokenValue, onChange: e => setTokenValue(e.target.value), placeholder: t('tokenPlaceholder') }),
+            ),
+            h('label', { style: styles.field }, h('span', { style: styles.label }, t('tokenClientId')),
+              h('input', { style: styles.input, value: tokenClientId, onChange: e => setTokenClientId(e.target.value) }),
+            ),
+            h('button', {
+              style: styles.button,
+              disabled: !!busy || !tokenValue.trim(),
+              onClick: () => void afterChange(`token-add ${tokenProvider} ${tokenName.trim() || 'main'} ${tokenValue.trim()} ${tokenClientId.trim()}`),
+            }, t('tokenSave')),
+          ),
+          tokens.length
+            ? h('div', { style: styles.tableWrap }, h('table', { style: styles.table },
+              h('thead', null, h('tr', null,
+                h('th', { style: styles.th }, t('tokenPlatform')), h('th', { style: styles.th }, t('tokenName')), h('th', { style: styles.th }, t('tokenValue')), h('th', { style: { ...styles.th, ...styles.actionCell } }, t('deviceThActions')),
+              )),
+              h('tbody', null, tokens.map(token => h('tr', { key: token.key },
+                h('td', { style: styles.td }, token.provider === 'cf' ? 'Cloudflare' : token.provider === 'zn' ? 'ZeroNews' : token.provider),
+                h('td', { style: styles.td }, token.name, token.kind === 'system' ? h('span', { style: { ...styles.badge, marginLeft: 6 } }, t('tokenSystem')) : null),
+                h('td', { style: { ...styles.td, ...styles.mono } }, token.token || '—'),
+                h('td', { style: { ...styles.td, ...styles.actionCell } },
+                  token.kind === 'system' ? '—' : h('button', { style: styles.ghost, onClick: () => void afterChange(`token-apply ${token.provider} ${token.name}`) }, t('tokenApply')),
+                  token.kind === 'system' ? null : h('button', { style: styles.danger, onClick: () => void afterChange(`token-delete ${token.provider} ${token.name}`) }, t('tokenDelete')),
+                ),
+              ))),
+            ))
+            : h('div', { style: styles.empty }, t('tokenEmpty')),
+        ),
+
+        h('div', { style: styles.card },
+          h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('domainTitle')))),
+          h('div', { style: styles.row },
+            h('label', { style: styles.field }, h('span', { style: styles.label }, t('tokenPlatform')),
+              h('select', { style: styles.input, value: domainProvider, onChange: e => setDomainProvider(e.target.value) },
+                h('option', { value: 'cf' }, 'Cloudflare'), h('option', { value: 'zn' }, 'ZeroNews'),
+              ),
+            ),
+            h('label', { style: styles.field }, h('span', { style: styles.label }, t('domainName')),
+              h('input', { style: styles.input, value: domain, onChange: e => setDomain(e.target.value), placeholder: 'ssh.example.com' }),
+            ),
+            h('label', { style: styles.field }, h('span', { style: styles.label }, t('domainPort')),
+              h('input', { style: styles.input, value: port, onChange: e => setPort(e.target.value), placeholder: '63600' }),
+            ),
+            h('label', { style: styles.field }, h('span', { style: styles.label }, t('domainType')),
+              h('select', { style: styles.input, value: domainType, onChange: e => setDomainType(e.target.value) },
+                h('option', { value: 'https' }, 'https'), h('option', { value: 'tcp' }, 'tcp'), h('option', { value: 'tls' }, 'tls'),
+              ),
+            ),
+            h('button', {
+              style: styles.button,
+              disabled: !!busy || !domain.trim() || !/^\d+$/.test(port.trim()),
+              onClick: () => void afterChange(`domain-add ${domainProvider} ${domain.trim()} ${port.trim()} ${domainType}`),
+            }, t('domainAdd')),
+          ),
+          domains.length
+            ? h('div', { style: styles.tableWrap }, h('table', { style: styles.table },
+              h('thead', null, h('tr', null,
+                h('th', { style: styles.th }, t('tokenPlatform')), h('th', { style: styles.th }, t('domainName')), h('th', { style: styles.th }, t('domainPort')), h('th', { style: styles.th }, t('domainType')), h('th', { style: { ...styles.th, ...styles.actionCell } }, t('deviceThActions')),
+              )),
+              h('tbody', null, domains.map((item, index) => h('tr', { key: `${item.provider}-${item.domain}-${index}` },
+                h('td', { style: styles.td }, item.provider === 'cf' ? 'Cloudflare' : item.provider === 'zn' ? 'ZeroNews' : item.provider),
+                h('td', { style: styles.td }, item.domain, item.source === 'system' ? h('span', { style: { ...styles.badge, marginLeft: 6 } }, t('tokenSystem')) : null),
+                h('td', { style: styles.td }, String(item.port)),
+                h('td', { style: styles.td }, item.type || 'https'),
+                h('td', { style: { ...styles.td, ...styles.actionCell } }, item.source === 'system' ? '—' : h('button', { style: styles.danger, onClick: () => void afterChange(`domain-delete ${item.provider} ${item.domain}`) }, t('domainDelete'))),
+              ))),
+            ))
+            : h('div', { style: styles.empty }, t('domainEmpty')),
+        ),
+
+        h(DeviceCard, { deviceHubRef: props.deviceHubRef, useResource: props.useResource, setMessage, ctx }),
+
+        message ? h('div', { style: { ...styles.toast, ...(message.startsWith(t('errorPrefix')) ? styles.toastError : {}) } }, message) : null,
+        sessionId ? null : h('div', { style: styles.error }, t('noMainSession')),
+      )
+    }
+
+    return {
+      inject: ['slots', 'locale', 'remote', 'remote.deviceHub', 'remote.commands', 'remote.remoteConnection', 'sessions'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale?.register('tunnelConsole', DICT), 'tunnel-console: locale')
+        const sessions = ctx.sessions
+        const deviceHubRef = { current: undefined }
+        ctx.inject(['remote.deviceHub'], scope => {
+          deviceHubRef.current = scope.remote.deviceHub
+          return () => { deviceHubRef.current = undefined }
+        })
+        const useSessions = sessions?.list
+          ? selector => useSyncExternalStore(
+            callback => sessions.list.subscribe(callback),
+            () => selector(sessions.list.getSnapshot()),
+            () => selector(sessions.list.getSnapshot()),
+          )
+          : () => undefined
+
+        const detail = ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
+          name: 'plugins.detail.section',
+          id: 'tunnel-console',
+          order: 40,
+          label: ctx.locale?.resolveText({ zh: 'DSH 内网穿透控制台', en: 'DSH Tunnel Console' }) ?? 'DSH Tunnel Console',
+        }, props => {
+          if (props.subject?.kind !== 'bundle') return null
+          if (props.subject.pkg?.name !== '@local/tunnel-console') return null
+          return h(Section, { ...props, ctx, deviceHubRef, useSessions: props.useSessions ?? useSessions })
+        }))
+        const settings = ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section',
+          id: 'tunnel-console',
+          order: 60,
+          label: ctx.locale?.resolveText({ zh: 'DSH 内网穿透控制台', en: 'DSH Tunnel Console' }) ?? 'DSH Tunnel Console',
+        }, props => h(Section, { ...props, ctx, deviceHubRef, useSessions })))
+        return () => {
+          detail?.()
+          settings?.()
+        }
+      },
+    }
+  },
+})

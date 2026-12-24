@@ -1,0 +1,37 @@
+{
+  "name": "@local/tunnel-console",
+  "version": "1.1.4",
+  "private": true,
+  "type": "module",
+  "description": "DSH Tunnel Console: manage Cloudflare and ZeroNews tunnels, tokens, domains, expiring 5-digit web access codes, remote login links, pairing approvals, and signed-in devices from the plugin detail page and Settings.",
+  "icon": "./icon.png",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.png",
+    "./locale/*.json": "./locale/*.json",
+    "./README.md": "./README.md",
+    "./README.zh.md": "./README.zh.md"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.png",
+    "locale/*.json",
+    "README.md",
+    "README.zh.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@local/tunnel-console"
+      ]
+    }
+  }
+}

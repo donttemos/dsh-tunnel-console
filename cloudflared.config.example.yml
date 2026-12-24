@@ -1,0 +1,9 @@
+# Copy to %USERPROFILE%\.cloudflared\config.yml after `cloudflared tunnel login`
+# and `cloudflared tunnel create <name>`, then replace the placeholders.
+tunnel: REPLACE_WITH_TUNNEL_UUID
+credentials-file: C:\Users\REPLACE_WITH_USERNAME\.cloudflared\REPLACE_WITH_TUNNEL_UUID.json
+ingress:
+  - hostname: your-domain.example.com
+    service: http://127.0.0.1:63600
+  - service: http_status:404
+logfile: C:\Users\REPLACE_WITH_USERNAME\.cloudflared\dsh-tunnel.log
