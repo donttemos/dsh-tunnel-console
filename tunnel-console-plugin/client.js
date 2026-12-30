@@ -108,8 +108,18 @@ window.__ModuleLoader__.load({
     "updateFailed": "Check failed",
     "updateRunningOutdated": "Running version outdated",
     "updateSyncRunning": "Switch running CF",
-    "advancedShow": "More settings",
-    "advancedHide": "Hide settings",
+    "advancedShow": "Advanced / Diagnostics",
+    "advancedHide": "Hide diagnostics",
+    "setupTitle": "One-click setup",
+    "setupSub": "Choose a provider, enter your public domain, and finish authorization in the browser. The proxy, tunnel, DNS/ingress, DSH trusted host and autostart are configured automatically.",
+    "setupPlatform": "Provider",
+    "setupDomain": "Public domain",
+    "setupButton": "Authorize & one-click configure",
+    "setupBusy": "Starting…",
+    "setupInProgress": "In progress",
+    "setupWorking": "Waiting for authorization…",
+    "setupFailed": "Setup failed",
+    "setupDone": "Setup complete",
     "authTitle": "One-click authorization",
     "authCf": "CF authorization",
     "authZn": "ZeroNews authorization",
@@ -136,7 +146,7 @@ window.__ModuleLoader__.load({
     "shortEmpty": "No web short tokens. Once added, public access requires a 5-digit code.",
     "shortHint": "Short tokens are checked by the local proxy and expire immediately when deleted. Use the hostname configured in your Cloudflare Tunnel.",
     "tokenTitle": "Token management",
-    "tokenSub": "Only the first and last four characters are shown; applying a token replaces the active configuration.",
+    "tokenSub": "Read-only list of saved tokens (masked).",
     "tokenPlatform": "Platform",
     "tokenName": "Name",
     "tokenValue": "Token",
@@ -181,8 +191,8 @@ window.__ModuleLoader__.load({
     ,"svcHint": "Stopping the proxy or tunnel interrupts public access until started again. The proxy follows DSH's port automatically after a Host restart."
     ,"svcGenerate": "Generate runtime proxy config"
     ,"svcImportToken": "Import tunnel token"
-    ,"runtimeTitle": "Runtime config & managed tunnel"
-    ,"runtimeSub": "Generate runtime proxy files, config.yml and tunnel credentials; import a Dashboard-managed tunnel token."
+    ,"runtimeTitle": "Runtime config (diagnostics)"
+    ,"runtimeSub": "Diagnostics: regenerate the runtime proxy script, config.yml and tunnel credentials."
     ,"svcImportTokenPrompt": "Paste the Cloudflare Dashboard-managed tunnel token. It will be saved to local DSH credentials; config.yml is generated and remote ingress is aligned to 127.0.0.1:63600."
     ,"svcImportTokenPlaceholder": "粘贴 Cloudflare 托管隧道 Token（Dashboard → Networks → Tunnels → 安装连接器）"
     ,"svcManagedToken": "Dashboard-managed (token)"
@@ -228,8 +238,8 @@ window.__ModuleLoader__.load({
     "svcHint": "停止代理或隧道会中断公网访问，需重新开启；Host 重启后代理会自动跟随新的 DSH 端口。",
     "svcGenerate": "生成运行代理配置",
     "svcImportToken": "导入隧道 Token",
-    "runtimeTitle": "运行配置与托管隧道",
-    "runtimeSub": "生成运行代理脚本、config.yml 与隧道凭据；导入 Dashboard 托管隧道 Token。",
+    "runtimeTitle": "运行配置（诊断）",
+    "runtimeSub": "诊断：重新生成运行代理脚本、config.yml 与隧道凭据。",
     "svcImportTokenPrompt": "粘贴 Cloudflare 托管隧道 Token。将保存到本机 DSH 凭据，生成 config.yml，并把远端 ingress 对齐到固定代理端口 127.0.0.1:63600。",
     "svcImportTokenPlaceholder": "粘贴 Cloudflare 托管隧道 Token（Dashboard → Networks → Tunnels → 安装连接器）",
     "svcManagedToken": "Dashboard 托管（token）",
@@ -330,8 +340,18 @@ window.__ModuleLoader__.load({
     "updateFailed": "检测失败",
     "updateRunningOutdated": "运行版本落后",
     "updateSyncRunning": "切换运行版本",
-    "advancedShow": "更多配置",
-    "advancedHide": "收起配置",
+    "advancedShow": "高级 / 诊断",
+    "advancedHide": "收起高级",
+    "setupTitle": "一键配置",
+    "setupSub": "选择平台并填写公网域名，在浏览器完成授权后自动配置本机代理、隧道、DNS/ingress、DSH 信任域与开机自启。",
+    "setupPlatform": "平台",
+    "setupDomain": "公网域名",
+    "setupButton": "授权并一键配置",
+    "setupBusy": "正在启动…",
+    "setupInProgress": "配置进行中",
+    "setupWorking": "正在等待授权…",
+    "setupFailed": "配置失败",
+    "setupDone": "配置完成",
     "authTitle": "一键授权",
     "authCf": "CF 授权",
     "authZn": "ZeroNews 授权",
@@ -358,7 +378,7 @@ window.__ModuleLoader__.load({
     "shortEmpty": "暂无网页短令牌。添加后公网访问将要求输入 5 位验证码。",
     "shortHint": "短令牌由本机代理校验；删除或过期后立即失效。公网域名以 Cloudflare Tunnel 配置为准。",
     "tokenTitle": "令牌管理",
-    "tokenSub": "令牌仅显示前后四位，应用时可覆盖当前配置。",
+    "tokenSub": "只读展示已保存的令牌（仅显示前后四位）。",
     "tokenPlatform": "平台",
     "tokenName": "名称",
     "tokenValue": "令牌",
@@ -526,6 +546,48 @@ window.__ModuleLoader__.load({
 
     function Badge({ ok, children }) {
       return h('span', { style: { ...styles.badge, ...(ok ? styles.badgeOk : styles.badgeOff) } }, children)
+    }
+
+    function SetupCard({ status, busy, provider, domain, onProviderChange, onDomainChange, onStart, t }) {
+      const setup = status?.setup ?? {}
+      const pending = Boolean(setup.pending)
+      const done = !pending && setup.step === 'done'
+      const failed = !pending && Boolean(setup.error)
+      const disabled = !!busy || pending || !String(domain ?? '').trim()
+      return h('div', { style: styles.card },
+        h('div', { style: styles.cardHead },
+          h('div', null, h('h3', { style: styles.title }, t('setupTitle')), h('p', { style: styles.sub }, t('setupSub'))),
+        ),
+        h('div', { style: styles.row },
+          h('label', { style: styles.field },
+            h('span', { style: styles.label }, t('setupPlatform')),
+            h('select', { style: styles.input, value: provider, disabled: pending, onChange: event => onProviderChange(event.target.value) },
+              h('option', { value: 'cf' }, 'Cloudflare'),
+              h('option', { value: 'zn' }, 'ZeroNews'),
+            ),
+          ),
+          h('label', { style: { ...styles.field, flex: '2 1 220px' } },
+            h('span', { style: styles.label }, t('setupDomain')),
+            h('input', {
+              style: styles.input, value: domain, placeholder: 'ssh.example.com', disabled: pending,
+              onChange: event => onDomainChange(event.target.value),
+              onKeyDown: event => { if (event.key === 'Enter' && !disabled) void onStart() },
+            }),
+          ),
+          h('button', { style: { ...styles.button, alignSelf: 'flex-end' }, disabled, onClick: () => void onStart() }, pending ? t('setupBusy') : t('setupButton')),
+        ),
+        pending ? h('div', { style: { ...styles.empty, display: 'flex', alignItems: 'center', gap: 8 } },
+          h('span', { style: { ...styles.badge, ...styles.badgeOk } }, t('setupInProgress')),
+          h('span', { style: styles.statusVal }, setup.message || t('setupWorking')),
+        ) : null,
+        failed ? h('div', { style: { ...styles.empty, color: 'var(--dsw-alias-state-error-primary, #f85149)', border: '1px solid var(--dsw-alias-state-error-primary, #f85149)' } },
+          `${t('setupFailed')}: ${setup.error}`,
+        ) : null,
+        done ? h('div', { style: { ...styles.empty, color: 'var(--dsw-alias-state-success-primary, #3fb950)', border: '1px solid var(--dsw-alias-state-success-primary, #3fb950)' } },
+          h('div', null, setup.message || t('setupDone')),
+          setup.url ? h('div', { style: { ...styles.mono, marginTop: 4 } }, setup.url) : null,
+        ) : null,
+      )
     }
 
     function TunnelServicesCard({ status, busy, onAction, t }) {
@@ -959,11 +1021,8 @@ window.__ModuleLoader__.load({
       const [message, setMessage] = useState('')
       const [busy, setBusy] = useState('')
       const [showAdvanced, setShowAdvanced] = useState(false)
-      const [managedToken, setManagedToken] = useState('')
-      const [tokenProvider, setTokenProvider] = useState('cf')
-      const [tokenName, setTokenName] = useState('main')
-      const [tokenValue, setTokenValue] = useState('')
-      const [tokenClientId, setTokenClientId] = useState('')
+      const [setupProvider, setSetupProvider] = useState('cf')
+      const [setupDomain, setSetupDomain] = useState('')
       const [domainProvider, setDomainProvider] = useState('cf')
       const [domain, setDomain] = useState('')
       const [port, setPort] = useState('')
@@ -1024,6 +1083,21 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer)
       }, [sessionId, refresh])
 
+      useEffect(() => {
+        if (!setupDomain) {
+          const candidate = status?.domains?.[0]?.domain || status?.tunnel?.hostname || ''
+          if (candidate) setSetupDomain(candidate)
+        }
+      }, [status, setupDomain])
+
+      useEffect(() => {
+        if (!status?.setup?.pending) return
+        const timer = setInterval(() => {
+          if (document.visibilityState !== 'hidden') void refresh(true)
+        }, 3500)
+        return () => clearInterval(timer)
+      }, [status?.setup?.pending, refresh])
+
       const runServiceAction = useCallback(async action => {
         setBusy(action)
         setMessage('')
@@ -1038,33 +1112,11 @@ window.__ModuleLoader__.load({
         }
       }, [ctx, sessionId, t, refresh])
 
-      const importTunnelToken = useCallback(async () => {
-        const token = managedToken.trim()
-        if (!token) return
-        setBusy('cf-import-token')
-        setMessage('')
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 60000)
-        try {
-          const response = await fetch('/__tunnel-console/action', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'cf-import-token', args: [token] }),
-            signal: controller.signal,
-          })
-          if (!response.ok) throw new Error(`HTTP ${response.status}`)
-          const result = await response.json()
-          if (result?.kind === 'error') throw new Error(result.text ?? t('operationFailed'))
-          setMessage(result?.text ?? t('done'))
-          setManagedToken('')
-        } catch (error) {
-          setMessage(t('errorPrefix') + (error?.message ?? String(error)))
-        } finally {
-          clearTimeout(timer)
-          setBusy('')
-          await refresh(true)
-        }
-      }, [managedToken, t, refresh])
+      const startSetup = useCallback(async () => {
+        if (!setupDomain.trim()) return
+        const text = await invoke(`setup ${setupProvider} ${setupDomain.trim()}`, t('setupBusy'))
+        if (text) await refresh(true)
+      }, [invoke, setupProvider, setupDomain, t, refresh])
 
       const afterChange = async action => {
         const text = await invoke(action)
@@ -1097,6 +1149,10 @@ window.__ModuleLoader__.load({
           h('button', { style: styles.ghost, onClick: () => setShowAdvanced(value => !value) }, showAdvanced ? t('advancedHide') : t('advancedShow')),
         ),
 
+        h(SetupCard, {
+          status, busy, provider: setupProvider, domain: setupDomain,
+          onProviderChange: setSetupProvider, onDomainChange: setSetupDomain, onStart: startSetup, t,
+        }),
         h(TunnelServicesCard, { status, busy, onAction: runServiceAction, t }),
         h(UpdateCard, {
           status,
@@ -1156,10 +1212,6 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.row },
             h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void runServiceAction('proxy-generate') }, t('svcGenerate')),
           ),
-          h('div', { style: { ...styles.row, marginTop: 8 } },
-            h('input', { style: { ...styles.input, flex: '1 1 260px' }, type: 'password', autoComplete: 'off', placeholder: t('svcImportTokenPlaceholder'), value: managedToken, onChange: event => setManagedToken(event.target.value) }),
-            h('button', { style: styles.ghost, disabled: !!busy || !managedToken.trim(), onClick: () => void importTunnelToken() }, t('svcImportToken')),
-          ),
           h('div', { style: styles.hint }, t('svcGenerateHint')),
           h('div', { style: styles.hint }, t('svcHint')),
         ),
@@ -1204,40 +1256,15 @@ window.__ModuleLoader__.load({
           ),
         h('div', { style: styles.card },
           h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('tokenTitle')), h('p', { style: styles.sub }, t('tokenSub')))),
-          h('div', { style: styles.row },
-            h('label', { style: styles.field }, h('span', { style: styles.label }, t('tokenPlatform')),
-              h('select', { style: styles.input, value: tokenProvider, onChange: e => setTokenProvider(e.target.value) },
-                h('option', { value: 'cf' }, 'Cloudflare'), h('option', { value: 'zn' }, 'ZeroNews'),
-              ),
-            ),
-            h('label', { style: styles.field }, h('span', { style: styles.label }, t('tokenName')),
-              h('input', { style: styles.input, value: tokenName, onChange: e => setTokenName(e.target.value) }),
-            ),
-            h('label', { style: styles.field }, h('span', { style: styles.label }, t('tokenValue')),
-              h('input', { style: styles.input, type: 'password', value: tokenValue, onChange: e => setTokenValue(e.target.value), placeholder: t('tokenPlaceholder') }),
-            ),
-            h('label', { style: styles.field }, h('span', { style: styles.label }, t('tokenClientId')),
-              h('input', { style: styles.input, value: tokenClientId, onChange: e => setTokenClientId(e.target.value) }),
-            ),
-            h('button', {
-              style: styles.button,
-              disabled: !!busy || !tokenValue.trim(),
-              onClick: () => void afterChange(`token-add ${tokenProvider} ${tokenName.trim() || 'main'} ${tokenValue.trim()} ${tokenClientId.trim()}`),
-            }, t('tokenSave')),
-          ),
           tokens.length
             ? h('div', { style: styles.tableWrap }, h('table', { style: styles.table },
               h('thead', null, h('tr', null,
-                h('th', { style: styles.th }, t('tokenPlatform')), h('th', { style: styles.th }, t('tokenName')), h('th', { style: styles.th }, t('tokenValue')), h('th', { style: { ...styles.th, ...styles.actionCell } }, t('deviceThActions')),
+                h('th', { style: styles.th }, t('tokenPlatform')), h('th', { style: styles.th }, t('tokenName')), h('th', { style: styles.th }, t('tokenValue')),
               )),
               h('tbody', null, tokens.map(token => h('tr', { key: token.key },
                 h('td', { style: styles.td }, token.provider === 'cf' ? 'Cloudflare' : token.provider === 'zn' ? 'ZeroNews' : token.provider),
                 h('td', { style: styles.td }, token.name, token.kind === 'system' ? h('span', { style: { ...styles.badge, marginLeft: 6 } }, t('tokenSystem')) : null),
                 h('td', { style: { ...styles.td, ...styles.mono } }, token.token || '—'),
-                h('td', { style: { ...styles.td, ...styles.actionCell } },
-                  token.kind === 'system' ? '—' : h('button', { style: styles.ghost, onClick: () => void afterChange(`token-apply ${token.provider} ${token.name}`) }, t('tokenApply')),
-                  token.kind === 'system' ? null : h('button', { style: styles.danger, onClick: () => void afterChange(`token-delete ${token.provider} ${token.name}`) }, t('tokenDelete')),
-                ),
               ))),
             ))
             : h('div', { style: styles.empty }, t('tokenEmpty')),

@@ -227,6 +227,18 @@ function decodeTunnelToken(input) {
   return { accountId, tunnelId, secret, token: text }
 }
 
+function normalizeSetupDomain(input) {
+  let value = String(input ?? '').trim().toLowerCase()
+  value = value.replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+  value = value.split(/[/?#]/, 1)[0]
+  value = value.replace(/:\d+$/, '').replace(/\.$/, '')
+  return value
+}
+
+function isValidSetupDomain(value) {
+  return /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value)
+}
+
 // Find an existing Dashboard-managed (remote-config) tunnel whose ingress already
 // serves this hostname, so a fresh machine can adopt it instead of creating a new one.
 async function findManagedTunnelForHostname(apiToken, accountId, hostname) {
@@ -1175,6 +1187,19 @@ export function apply(ctx, config) {
     return remoteHostInflight
   }
 
+  // One-click setup wizard state (single-flight). `pendingSetup` guards concurrent runs;
+  // `setupState` is exposed in every status response so the client can poll progress.
+  let setupState = {
+    pending: false, provider: null, domain: null, step: 'idle', message: '', error: null, url: null, detail: null, updatedAt: 0,
+  }
+  let pendingSetup = null
+  let setupTimer = null
+  let setupGeneration = 0
+  const setSetupState = patch => {
+    setupState = { ...setupState, ...patch, updatedAt: Date.now() }
+    statusCache = null
+  }
+
   let statusCache = null
   let statusInflight = null
   let slowProbeCache = null
@@ -1278,6 +1303,7 @@ export function apply(ctx, config) {
           managedTunnelId: managed?.tunnelId ?? '',
         },
         autostart: autostartState(),
+        setup: { ...setupState },
         update: {
           ...baseUpdate,
           cloudflared: {
@@ -1308,6 +1334,7 @@ export function apply(ctx, config) {
   }
 
   const launch = (exe, args) => {
+    if (process.env.DSH_TUNNEL_CONSOLE_NO_SERVICES === '1') return
     const child = spawn(exe, args, {
       detached: true,
       stdio: 'ignore',
@@ -1608,8 +1635,155 @@ export function apply(ctx, config) {
     }
   }
 
+  // ---- One-click setup wizard (single-flight, background authorization wait) ----
+  const waitForSetupAuthorization = (generation, check, timeoutMs) => new Promise(resolve => {
+    const deadline = Date.now() + timeoutMs
+    const tick = async () => {
+      if (!pendingSetup || pendingSetup.generation !== generation) return resolve(false)
+      let done = false
+      try { done = Boolean(await check()) } catch {}
+      if (done) return resolve(true)
+      if (!pendingSetup || pendingSetup.generation !== generation) return resolve(false)
+      if (Date.now() >= deadline) return resolve(false)
+      setupTimer = setTimeout(() => { void tick() }, 2000)
+      setupTimer.unref?.()
+    }
+    void tick()
+  })
+
+  const runSetupTask = async ({ provider, domain, generation }) => {
+    const isCurrent = () => Boolean(pendingSetup && pendingSetup.generation === generation)
+    try {
+      const command = provider === 'cf' ? 'cloudflared' : 'zeronews'
+      let exe = findExecutable(command)
+      if (!exe) {
+        setSetupState({ pending: true, step: 'installing', message: `正在安装 ${provider === 'cf' ? 'cloudflared' : 'ZeroNews'}…` })
+        const installed = await installProvider(provider)
+        if (!isCurrent()) return
+        if (installed?.kind === 'error') throw new Error(installed.text || '安装失败')
+        exe = findExecutable(command)
+        if (!exe) throw new Error(`安装完成但未找到 ${command} 可执行文件`)
+      }
+      const timeoutMs = Number(process.env.DSH_TUNNEL_CONSOLE_SETUP_TIMEOUT_MS) > 0
+        ? Number(process.env.DSH_TUNNEL_CONSOLE_SETUP_TIMEOUT_MS)
+        : 5 * 60 * 1000
+      if (provider === 'cf') {
+        const cert = join(homedir(), '.cloudflared', 'cert.pem')
+        let beforeMtime = 0
+        try { beforeMtime = statSync(cert).mtimeMs } catch {}
+        setSetupState({ pending: true, step: 'waiting-auth', message: '已打开授权页面，正在等待授权完成…', error: null, url: null })
+        launch(exe, ['tunnel', 'login'])
+        const authorized = await waitForSetupAuthorization(generation, () => {
+          try {
+            const current = statSync(cert).mtimeMs
+            return current > 0 && current !== beforeMtime
+          } catch {
+            return false
+          }
+        }, timeoutMs)
+        if (!isCurrent()) return
+        if (!authorized) {
+          pendingSetup = null
+          setSetupState({
+            pending: false, step: 'timeout', message: 'Cloudflare 授权超时（5 分钟）',
+            error: '授权超时（5 分钟）：未检测到 cert.pem 更新。请确认浏览器中已完成 Cloudflare 登录授权，然后重试。', url: null,
+          })
+          return
+        }
+        setSetupState({ pending: true, step: 'configuring', message: 'Cloudflare 授权完成，正在配置代理、隧道、DNS、ingress 与 DSH 信任域…' })
+        const result = await handlers['proxy-generate']([])
+        if (!isCurrent()) return
+        if (result?.kind === 'error') throw new Error(result.text || 'Cloudflare 运行配置失败')
+        pendingSetup = null
+        setSetupState({
+          pending: false, step: 'done', message: `配置完成：https://${domain}`,
+          error: null, url: `https://${domain}`, detail: result?.text ?? '',
+        })
+        return
+      }
+
+      setSetupState({ pending: true, step: 'waiting-auth', message: '已打开 ZeroNews 授权页面，正在等待登录完成…', error: null, url: null })
+      launch(exe, ['login'])
+      const authorized = await waitForSetupAuthorization(generation, async () => {
+        const probe = await runAsync(exe, ['status', '--json'], 4000)
+        const info = probe?.json
+        return Boolean(
+          info && (info.login === true || info.loggedIn === true
+            || info.data?.login === true || info.data?.loggedIn === true),
+        )
+      }, timeoutMs)
+      if (!isCurrent()) return
+      if (!authorized) {
+        pendingSetup = null
+        setSetupState({
+          pending: false, step: 'timeout', message: 'ZeroNews 授权超时（5 分钟）',
+          error: '授权超时（5 分钟）：未检测到 ZeroNews 登录完成。请确认浏览器中已完成登录后重试。', url: null,
+        })
+        return
+      }
+      setSetupState({ pending: true, step: 'configuring', message: 'ZeroNews 授权完成，正在添加域名映射并启动服务…' })
+      const added = await handlers['domain-add'](['zn', domain, '63600', 'https'])
+      if (!isCurrent()) return
+      if (added?.kind === 'error') throw new Error(added.text || '添加 ZeroNews 域名映射失败')
+      const startedProxy = await startProxy()
+      if (!isCurrent()) return
+      setAutostart(true)
+      await ensureTrustedHosts([domain])
+      await ensurePublicUrl(`https://${domain}`)
+      if (!isCurrent()) return
+      pendingSetup = null
+      setSetupState({
+        pending: false, step: 'done', message: `配置完成：https://${domain}`,
+        error: null, url: `https://${domain}`, detail: added?.text ?? (startedProxy?.started ? '已启动本机反向代理' : ''),
+      })
+    } catch (error) {
+      if (pendingSetup && pendingSetup.generation === generation) {
+        pendingSetup = null
+        if (setupTimer) { clearTimeout(setupTimer); setupTimer = null }
+        setSetupState({
+          pending: false, step: 'error', message: '配置失败',
+          error: error?.message ?? String(error), url: null,
+        })
+      }
+    }
+  }
+
+  ctx.effect(() => () => {
+    setupGeneration++
+    pendingSetup = null
+    if (setupTimer) { clearTimeout(setupTimer); setupTimer = null }
+    if (setupState.pending) setupState = { ...setupState, pending: false }
+  }, 'tunnel-console: cancel setup authorization polling')
+
   const handlers = {
     status: async args => status(args),
+
+    // New-user wizard: normalize + persist the domain first, then open provider
+    // login and finish the rest automatically after authorization (background).
+    setup: async ([providerArg, ...domainParts]) => {
+      const provider = String(providerArg ?? '').trim().toLowerCase()
+      if (!['cf', 'zn'].includes(provider)) return fail('用法：setup <cf|zn> <domain>')
+      const domain = normalizeSetupDomain(domainParts.join(''))
+      if (!isValidSetupDomain(domain)) return fail('域名格式无效：请输入公网域名，例如 ssh.example.com')
+      if (pendingSetup) return fail(`已有配置任务进行中（${pendingSetup.provider} ${pendingSetup.domain}），请等待完成或超时后重试`)
+      try {
+        const nextDomains = domainsOf().filter(item => !(item.provider === provider && item.domain === domain))
+        nextDomains.push({ provider, domain, port: 63600, type: 'https', createdAt: new Date().toISOString() })
+        await saveDomains(nextDomains)
+      } catch (error) {
+        return fail(`保存域名映射失败：${error?.message ?? String(error)}`)
+      }
+      const generation = ++setupGeneration
+      pendingSetup = { provider, domain, generation }
+      setSetupState({
+        pending: true, provider, domain, step: 'starting',
+        message: '正在准备一键配置…', error: null, url: null, detail: null,
+      })
+      void runSetupTask({ provider, domain, generation })
+      return ok(provider === 'cf'
+        ? `已保存域名 ${domain}，正在打开 Cloudflare 授权页面，授权完成后将自动配置隧道、DNS、ingress、DSH 信任域和开机自启…`
+        : `已保存域名 ${domain}，正在打开 ZeroNews 授权页面，授权完成后将自动添加映射、启动代理并配置 DSH 信任域和开机自启…`)
+    },
 
     // Fresh-machine bootstrap: regenerate runtime proxy scripts, and generate
     // missing ~/.cloudflared/config.yml + tunnel credentials when possible.
@@ -1967,7 +2141,7 @@ export function apply(ctx, config) {
   const dispose = commands.register({
     name: 'tunnel-console',
     description: 'Cloudflare / ZeroNews 隧道、令牌与域名管理',
-    input: { hint: '<status [force]|proxy-generate|cf-import-token [token]|proxy-start|proxy-stop|proxy-restart|tunnel-start|tunnel-stop|tunnel-restart|tunnel-up|tunnel-down|autostart-on|autostart-off|update-check|plugin-update|cf-update|cf-align|cf-install [force]|zn-install [force]|cf-login|zn-login|token-add|token-list|token-delete|token-apply|domain-add|domain-list|domain-delete|dsh-trust-host|dsh-public-url|dsh-web-info|web-token-add|web-token-list|web-token-delete|web-token-toggle|web-token-renew> [args…]' },
+    input: { hint: '<setup [cf|zn] [domain]|status [force]|proxy-generate|cf-import-token [token]|proxy-start|proxy-stop|proxy-restart|tunnel-start|tunnel-stop|tunnel-restart|tunnel-up|tunnel-down|autostart-on|autostart-off|update-check|plugin-update|cf-update|cf-align|cf-install [force]|zn-install [force]|cf-login|zn-login|token-add|token-list|token-delete|token-apply|domain-add|domain-list|domain-delete|dsh-trust-host|dsh-public-url|dsh-web-info|web-token-add|web-token-list|web-token-delete|web-token-toggle|web-token-renew> [args…]' },
     handler: async ({ rawInput }) => {
       try {
         const parts = String(rawInput ?? '').trim().split(/\s+/).filter(Boolean)
