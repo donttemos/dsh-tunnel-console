@@ -8,7 +8,7 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.7** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.8** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
 
 ## New users: one-click setup
 
@@ -54,14 +54,14 @@ Restart or reload the plugin and enable `dsh-tunnel-console` after installation.
 
 - **Startup and autostart**: the first successful `setup` / `proxy-generate` starts the local proxy and tunnel and enables logon autostart. Existing machines can toggle them in the **Tunnel services** card.
 - **Legacy manual scripts** (`start-tunnel.ps1`, `install.ps1`, `cloudflared.config.example.yml`) remain in the repository root for offline/development use without the plugin. Normal installations should use the in-plugin one-click setup.
-- **Updates**: the **Update check** card compares the latest npm plugin version and GitHub `cloudflared` release; it can update the plugin, update `cloudflared`, or switch the running binary version.
+- **Updates**: the **Update check** card compares the latest npm plugin version and GitHub `cloudflared` release; it can update the plugin, update `cloudflared`, or switch the running binary version. After a plugin upgrade the plugin automatically detects and restarts a local proxy still running the old script so new behavior takes effect immediately.
 
 ## Three optional login methods: long token / short token / device pairing
 
 > A user only needs any one of the three methods. Generating a short token never forces users with a long token, a paired device, or an existing DSH session to enter it.
 
 - **Long token**: open the owner login link directly (`https://your-domain/?token=<long-token>`). Once DSH establishes its session, later requests pass via that DSH session.
-- **Short token (optional, time-limited)**: in the **Web short tokens** card enter a 5-digit code (or leave blank for random) and a lifetime (1–43200 minutes). When an active short token exists, only anonymous visitors opening the home page are offered the short-token form; a correct code runs the same login flow as the long token and yields full DSH access.
+- **Short token (optional, time-limited)**: in the **Web short tokens** card enter a 5-digit code (or leave blank for random) and a lifetime (1–43200 minutes). When an active short token exists, anonymous visitors opening the home page still see DSH's built-in login token and device pairing options, with the short-token form injected as a parallel choice; they can freely use either of the other two methods instead. A correct code runs the same login flow as the long token and yields full DSH access.
 - **Device pairing authorization**: `/pairing/` paths are always available without a short token; after approval in the **Pairing requests** card the device receives its own DSH session.
 - **Independent**: browsers already holding a DSH session (from long token, device pairing, or any short token login) pass directly for static assets, APIs, and WebSockets — they are never asked for a short token again.
 - **Short-token lifetime**: after expiry, disable, or deletion, the code cannot be used for new short-token logins; existing DSH sessions and paired devices keep working like a long-token session.

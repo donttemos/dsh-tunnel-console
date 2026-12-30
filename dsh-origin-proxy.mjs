@@ -348,19 +348,15 @@ const server = http.createServer((req, res) => {
   // paths and existing DSH sessions bypass it, so users may choose any one of
   // the three access methods (long token / short token / device pairing).
   if (state.tokens.length > 0 && !bypassShortToken(req, url) && !tokenForRequest(req, state)) {
-    if (req.method === 'GET' && url.pathname === '/') {
-      const lang = String(req.headers['accept-language'] ?? '').toLowerCase().startsWith('zh') ? 'zh' : 'en'
-      const hasTokens = state.tokens.length > 0
-      res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-      const error = hasTokens && url.searchParams.get('short_error') === '1'
-        ? (lang === 'zh' ? '短令牌码错误、已停用或已过期，请重新输入。' : 'The access code is invalid, disabled, or expired. Try again.')
-        : ''
-      res.end(loginPage(error, hasTokens))
+    // The root HTML page always goes through to DSH so anonymous visitors can
+    // choose freely between DSH's built-in login token, device pairing, or the
+    // optional short-token card injected below. Non-page/API/asset requests
+    // without any accepted credential stay blocked.
+    if (!(req.method === 'GET' && url.pathname === '/')) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+      res.end('short token required')
       return
     }
-    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
-    res.end('short token required')
-    return
   }
   if (req.method === 'GET' && url.pathname === '/__pairing-ips') {
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -418,7 +414,7 @@ const server = http.createServer((req, res) => {
     up.setEncoding('utf8')
     up.on('data', chunk => { body += chunk })
     up.on('end', () => {
-      const patched = injectShortCard(body, lang, url.searchParams.get('short_error'))
+      const patched = state.tokens.length > 0 ? injectShortCard(body, lang, url.searchParams.get('short_error')) : body
       const headers = { ...up.headers, 'content-length': String(Buffer.byteLength(patched)) }
       delete headers['transfer-encoding']
       res.writeHead(up.statusCode ?? 502, headers)
