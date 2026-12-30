@@ -163,4 +163,4 @@ pnpm add dsh-tunnel-console
 
 ## License
 
-按你的发布计划填写。
+MIT License © 2026 donttemos。完整许可文本见 [LICENSE](./LICENSE)。
