@@ -286,14 +286,15 @@ async function alignManagedIngress(managed, hostname) {
   }
   const hasCatchAll = updated.some(rule => rule && typeof rule === 'object' && !rule.hostname)
   if (!hasCatchAll) updated.push({ service: 'http_status:404' })
+  const hostnames = updated.filter(rule => rule && typeof rule === 'object' && typeof rule.hostname === 'string' && rule.hostname).map(rule => rule.hostname)
   const same = JSON.stringify(updated) === JSON.stringify(ingress)
-  if (same) return { changed: false, service: wantedService, note: `远端 ingress 已指向 ${wantedService}` }
+  if (same) return { changed: false, service: wantedService, note: `远端 ingress 已指向 ${wantedService}`, hostnames }
   try {
     await cfApi(auth.apiToken, 'PUT', path, { config: { ...config, ingress: updated } })
   } catch (error) {
     return { changed: false, warning: `自动对齐远端 ingress 失败：${error?.message ?? String(error)}` }
   }
-  return { changed: true, service: wantedService, previous: priorServices }
+  return { changed: true, service: wantedService, previous: priorServices, hostnames }
 }
 
 function renderCloudflareConfig(tunnelId, credentialsFile, hostname) {
@@ -831,10 +832,10 @@ export function apply(ctx, config) {
     children.clear()
   }, 'tunnel-console: stop launched login processes')
 
-  const domainsOf = () => {
+  const domainsOf = (extraCfHosts = []) => {
     const saved = Array.isArray(config.domains) ? config.domains : []
     const cf = readCloudflareConfig()
-    const discovered = cf.domains.map(domain => ({
+    const discovered = [...new Set([...cf.domains, ...extraCfHosts])].map(domain => ({
       provider: 'cf',
       domain,
       port: '63600',
@@ -1145,6 +1146,35 @@ export function apply(ctx, config) {
     return startCloudflared(managed?.token ?? null)
   }
 
+  // Remote hostnames from the managed tunnel's Cloudflare ingress config. Cached so
+  // status/domains stay cheap; supports token-mode tunnels that have no local ingress: section.
+  let remoteHostCache = { at: 0, tunnelId: '', hostnames: [] }
+  let remoteHostInflight = null
+  const loadRemoteHostnames = async managed => {
+    if (!managed?.accountId || !managed?.tunnelId) return []
+    const sameTunnel = remoteHostCache.tunnelId === managed.tunnelId
+    if (sameTunnel && Date.now() - remoteHostCache.at < 60000) return remoteHostCache.hostnames
+    const auth = readCertAuthorization()
+    if (!auth) return sameTunnel ? remoteHostCache.hostnames : []
+    if (remoteHostInflight) return remoteHostInflight
+    remoteHostInflight = (async () => {
+      try {
+        const payload = await cfApi(auth.apiToken, 'GET', `/accounts/${encodeURIComponent(managed.accountId)}/cfd_tunnel/${encodeURIComponent(managed.tunnelId)}/configurations`)
+        const result = payload.result ?? {}
+        const config = result.config && typeof result.config === 'object' && !Array.isArray(result.config) ? result.config : result
+        const ingress = Array.isArray(config.ingress) ? config.ingress : []
+        const hostnames = ingress.filter(rule => rule && typeof rule === 'object' && typeof rule.hostname === 'string' && rule.hostname).map(rule => rule.hostname)
+        remoteHostCache = { at: Date.now(), tunnelId: managed.tunnelId, hostnames }
+        return hostnames
+      } catch {
+        return sameTunnel ? remoteHostCache.hostnames : []
+      } finally {
+        remoteHostInflight = null
+      }
+    })()
+    return remoteHostInflight
+  }
+
   let statusCache = null
   let statusInflight = null
   let slowProbeCache = null
@@ -1191,6 +1221,28 @@ export function apply(ctx, config) {
         if (now - cfProcessCache.at >= PROCESS_TTL_MS) void refreshCfProcess().catch(() => {})
       }
       const [tokens, probes, managed] = await Promise.all([listTokens(), probesPromise, readManagedTunnel()])
+      const savedHosts = (Array.isArray(config.domains) ? config.domains : [])
+        .filter(item => item && item.provider === 'cf' && typeof item.domain === 'string' && item.domain.trim())
+        .map(item => item.domain.trim())
+      const configRead = readCloudflareConfig()
+      let remoteHosts = []
+      if (managed) {
+        const cachedFresh = remoteHostCache.tunnelId === managed.tunnelId && Date.now() - remoteHostCache.at < 60000
+        if (!cachedFresh) {
+          if (savedHosts.length === 0 && configRead.domains.length === 0) remoteHosts = await loadRemoteHostnames(managed)
+          else {
+            void loadRemoteHostnames(managed).catch(() => {})
+            remoteHosts = remoteHostCache.tunnelId === managed.tunnelId ? remoteHostCache.hostnames : []
+          }
+        } else remoteHosts = remoteHostCache.hostnames
+      }
+      const effectiveHostnames = [...new Set([...savedHosts, ...configRead.domains, ...remoteHosts])]
+      const primaryHostname = effectiveHostnames[0] || ''
+      const configView = {
+        ...configRead,
+        tunnel: configRead.tunnel || managed?.tunnelId || '',
+        domains: effectiveHostnames,
+      }
       if (probes) {
         const [cfProbe, znProbe] = probes
         slowProbeCache = {
@@ -1218,7 +1270,13 @@ export function apply(ctx, config) {
         web: readWebInfo(),
         webTokens: listShortTokens(),
         proxy: cfProxy,
-        tunnel: { ...cfTunnel, managed: Boolean(managed), managedTunnelId: managed?.tunnelId ?? '' },
+        tunnel: {
+          ...cfTunnel,
+          hostname: primaryHostname,
+          hostnames: effectiveHostnames,
+          managed: Boolean(managed),
+          managedTunnelId: managed?.tunnelId ?? '',
+        },
         autostart: autostartState(),
         update: {
           ...baseUpdate,
@@ -1232,7 +1290,7 @@ export function apply(ctx, config) {
           executable: cfExe,
           certificate: existsSync(cert),
           certificatePath: cert,
-          config: readCloudflareConfig(),
+          config: configView,
           tunnels: slowProbeCache?.cfTunnels ?? null,
         },
         zeronews: {
@@ -1241,7 +1299,7 @@ export function apply(ctx, config) {
           status: slowProbeCache?.znStatus ?? null,
         },
         tokens,
-        domains: domainsOf(),
+        domains: domainsOf(remoteHosts),
       })
       statusCache = { at: Date.now(), response }
       return response
@@ -1330,7 +1388,7 @@ export function apply(ctx, config) {
       .map(item => item.domain.trim())
     let current = readCloudflareConfig()
     const credentials = listLocalCfCredentials()
-    const hostname = current.domains[0] || savedCfDomains[0] || ''
+    let hostname = current.domains[0] || savedCfDomains[0] || ''
     const actions = []
     const warnings = []
 
@@ -1392,6 +1450,9 @@ export function apply(ctx, config) {
         warnings.push(`写入开机自启 token 文件失败：${error?.message ?? String(error)}`)
       }
       const aligned = await alignManagedIngress(managed, hostname)
+      if (Array.isArray(aligned.hostnames)) {
+        remoteHostCache = { at: Date.now(), tunnelId, hostnames: aligned.hostnames }
+      }
       if (aligned.changed) {
         actions.push(`已将托管隧道远端 ingress 对齐到 ${hostname} → ${aligned.service}${aligned.previous?.length ? `（原 ${aligned.previous.join('、')}）` : ''}`)
       } else if (aligned.warning) {
@@ -1421,6 +1482,7 @@ export function apply(ctx, config) {
       }
     }
     if (managedBefore) {
+      if (!hostname) hostname = (await loadRemoteHostnames(managedBefore))[0] || ''
       if (!hostname) throw new Error('缺少公网域名：请先在「更多配置」→「域名 / 端口映射」添加 Cloudflare 域名，再点击「生成运行代理配置」')
       return await materializeManaged(managedBefore)
     }
