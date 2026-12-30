@@ -8,7 +8,7 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.6** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.7** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
 
 ## New users: one-click setup
 
@@ -23,7 +23,7 @@ After authorization, setup automatically:
 
 - **Cloudflare**: adopts an existing Dashboard-managed tunnel that serves the domain (or creates a local tunnel plus DNS CNAME route); writes `~/.cloudflared/config.yml` and tunnel credentials; aligns remote ingress to the fixed proxy port `http://127.0.0.1:63600`; writes DSH `trustedHosts` / `publicUrl`; starts the local proxy and tunnel; enables logon autostart.
 - **ZeroNews**: creates the domain mapping, starts the local proxy, writes DSH `trustedHosts` / `publicUrl`, and enables autostart.
-- On first setup, if no active short token exists, the plugin generates a 5-digit web short token valid for **24 hours** by default; the complete code is shown in the **Web short tokens** card.
+- To sign in with a short token, generate a 5-digit time-limited token in the **Web short tokens** card; it is only one optional login method.
 
 Command-line equivalent:
 
@@ -56,16 +56,17 @@ Restart or reload the plugin and enable `dsh-tunnel-console` after installation.
 - **Legacy manual scripts** (`start-tunnel.ps1`, `install.ps1`, `cloudflared.config.example.yml`) remain in the repository root for offline/development use without the plugin. Normal installations should use the in-plugin one-click setup.
 - **Updates**: the **Update check** card compares the latest npm plugin version and GitHub `cloudflared` release; it can update the plugin, update `cloudflared`, or switch the running binary version.
 
-## Web short tokens: the only public access gate
+## Three optional login methods: long token / short token / device pairing
 
-> Since v1.2.6, every public request must first present a valid web short token. The short token grants the same access as the long token — only time-limited.
+> A user only needs any one of the three methods. Generating a short token never forces users with a long token, a paired device, or an existing DSH session to enter it.
 
-- **Scope**: pages, static assets, APIs, pairing paths, `/?token=` long-token links, and WebSockets all pass through the short-token gate. An existing DSH auth cookie no longer bypasses it.
-- **Time-limited full access**: entering the 5-digit short token yields the same complete DSH access as the long token. The cookie lifetime equals the token's remaining lifetime, and every request re-checks that the token is still enabled and unexpired.
-- **Expiry disconnects**: after expiry, disable, or deletion, even a browser holding a DSH session is blocked immediately; open WebSockets are closed at expiry.
-- **No active token**: public traffic gets a “public access closed” page. If the plugin starts without an active token it auto-generates a 5-digit token valid for 24 hours by default; the full code is displayed in the **Web short tokens** card.
-- **Generate and manage**: enter a lifetime (1–43200 minutes) in the card and click **Generate time-limited code** to create a random 5-digit code; renew, enable/disable, and delete remain available. Manual 5-digit entry and the separate random-generate button were removed.
-- **Note**: opening the “remote login long token” link publicly also requires a valid short token first. The local DSH port is not behind the proxy gate and can always be used locally to generate or renew a code.
+- **Long token**: open the owner login link directly (`https://your-domain/?token=<long-token>`). Once DSH establishes its session, later requests pass via that DSH session.
+- **Short token (optional, time-limited)**: in the **Web short tokens** card enter a 5-digit code (or leave blank for random) and a lifetime (1–43200 minutes). When an active short token exists, only anonymous visitors opening the home page are offered the short-token form; a correct code runs the same login flow as the long token and yields full DSH access.
+- **Device pairing authorization**: `/pairing/` paths are always available without a short token; after approval in the **Pairing requests** card the device receives its own DSH session.
+- **Independent**: browsers already holding a DSH session (from long token, device pairing, or any short token login) pass directly for static assets, APIs, and WebSockets — they are never asked for a short token again.
+- **Short-token lifetime**: after expiry, disable, or deletion, the code cannot be used for new short-token logins; existing DSH sessions and paired devices keep working like a long-token session.
+- **No active short token**: the short-token form is not shown at all; anonymous visitors go straight to DSH's own login/pairing flow, and long-token links and device pairing work as usual.
+- **Manage**: the Web short tokens card shows the full 5-digit code and supports renew, disable/enable, and delete. A short token is one of three methods, not the only public gate.
 
 ## UI
 
@@ -91,7 +92,7 @@ Everything else is folded under **Advanced / Diagnostics**: runtime config (`pro
 - **Trusted Host / Origin & real client IP**: `trustedHosts` / `publicUrl` are written back automatically (inherited defaults preserved); the proxy keeps the public `Host` authority and uses `CF-Connecting-IP` for pairing-approval source IPs.
 - **Client install & update**: downloads `cloudflared` / `zeronews` and adds them to user PATH; `cloudflared` falls back to `gh-proxy.com` when GitHub is unreachable; a running tunnel can switch to the installed binary.
 - **Update check**: background checks of npm plugin and GitHub `cloudflared` versions with one-click plugin update, `cloudflared` update, or running-version switch.
-- **Remote login long token**: reads the owner login link containing the Host launch token and copies it; reusable until the Host restarts (public use still requires a valid short token first).
+- **Remote login long token**: reads the owner login link containing the Host launch token and copies it; reusable until the Host restarts. Opening the long-token link publicly works directly without a short token.
 - **Pairing approvals**: shows pending browser pairing requests with real source IP so you can approve or deny after checking the code.
 - **Devices**: lists signed-in devices, presence, last login and TLS status, and signs out other devices.
 
@@ -136,7 +137,7 @@ The UI uses an authenticated local HTTP action endpoint first and falls back to 
 | `dsh-web-info` | Show / refresh the current DSH Web port and launch token |
 | `token-add <cf\|zn> <name> <value> [clientId]` | Save a tunnel token in the DSH credential store (UI is read-only now; command kept for compatibility) |
 | `token-list` / `token-delete` / `token-apply` | List / delete / apply saved tunnel tokens |
-| `web-token-add [code\|random] <minutes>` | Add / generate a 5-digit time-limited short token (1–43200 minutes); the UI always uses random codes |
+| `web-token-add [code\|random] <minutes>` | Add / generate a 5-digit time-limited short token (1–43200 minutes); the UI accepts a custom code or generates randomly when left blank |
 | `web-token-list` | List short tokens (full 5-digit codes) and expiry |
 | `web-token-delete <id>` / `web-token-toggle <id> [on\|off]` / `web-token-renew <id> [minutes]` | Delete / enable-disable / renew a short token |
 

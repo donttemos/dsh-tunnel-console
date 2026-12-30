@@ -125,12 +125,12 @@ window.__ModuleLoader__.load({
     "authZn": "ZeroNews authorization",
     "authHint": "Authorization opens the provider console in your browser; click Refresh when done.",
     "shortTitle": "Web short tokens",
-    "shortSub": "Time-limited access codes with the same power as the long token. Every public request requires a valid code; access ends automatically when it expires.",
+    "shortSub": "Optional time-limited access method: a 5-digit short token works like the long token (lifetime 1–43200 minutes). Long-token links, device pairing, and existing DSH sessions do not need a short token.",
     "shortCode": "5-digit code",
     "shortPlaceholder": "Leave blank to generate",
     "shortRandom": "Generate",
     "shortMinutes": "Lifetime (minutes)",
-    "shortAdd": "Generate time-limited code",
+    "shortAdd": "Add short token",
     "shortThCode": "Code",
     "shortThDuration": "Lifetime",
     "shortThExpires": "Expires",
@@ -143,8 +143,8 @@ window.__ModuleLoader__.load({
     "shortEnable": "Enable",
     "shortDisable": "Disable",
     "shortDelete": "Delete",
-    "shortEmpty": "No active web short token. All public access is closed until you generate a time-limited code.",
-    "shortHint": "The proxy checks the short token on every public request (including WebSockets). Entering it grants the same full DSH access as the long token, limited to its lifetime; expiry, disabling, or deletion closes public access immediately, even for browsers that still hold a DSH session.",
+    "shortEmpty": "No web short token yet. It is one optional login method; long-token links and device pairing work without it. Once added, anonymous visitors opening the home page can enter the short token.",
+    "shortHint": "Short tokens are optional. The gate only challenges anonymous visitors when a short token is active; browsers already signed in through a long token, device pairing, or DSH session are never asked for one. Expired, disabled, or deleted tokens cannot be used for new logins; existing DSH sessions keep working.",
     "tokenTitle": "Token management",
     "tokenSub": "Read-only list of saved tokens (masked).",
     "tokenPlatform": "Platform",
@@ -357,12 +357,12 @@ window.__ModuleLoader__.load({
     "authZn": "ZeroNews 授权",
     "authHint": "授权会在浏览器打开控制台；完成后点“刷新”。",
     "shortTitle": "网页短令牌",
-    "shortSub": "限时访问令牌：与长令牌等效，可进入完整 DSH；有效期内所有公网访问都必须输入，到期自动失效。",
+    "shortSub": "可选的限时访问方式：5 位短令牌与长令牌等效（有效期 1–43200 分钟）。长令牌链接、设备配对授权、已登录的 DSH 会话都能直接进入，无需输入短令牌。",
     "shortCode": "5 位令牌码",
     "shortPlaceholder": "留空随机生成",
     "shortRandom": "随机生成",
     "shortMinutes": "有效时长（分钟）",
-    "shortAdd": "生成限时令牌",
+    "shortAdd": "添加短令牌",
     "shortThCode": "令牌码",
     "shortThDuration": "时长",
     "shortThExpires": "到期",
@@ -375,8 +375,8 @@ window.__ModuleLoader__.load({
     "shortEnable": "启用",
     "shortDisable": "停用",
     "shortDelete": "删除",
-    "shortEmpty": "暂无有效网页短令牌。所有公网访问已关闭，请生成一个限时令牌。",
-    "shortHint": "本机代理会在每次公网请求（含 WebSocket）校验短令牌。输入后与长令牌一样获得完整 DSH 访问权限，但仅在有效期内；到期、停用或删除后立即失效，即使浏览器仍保留 DSH 登录会话。",
+    "shortEmpty": "暂无网页短令牌。它只是可选登录方式之一，长令牌链接与设备配对无需短令牌即可使用；添加后，匿名访客打开首页可输入短令牌。",
+    "shortHint": "短令牌是可选方式之一，仅在存在有效短令牌时对匿名访问发起验证；已通过长令牌、设备配对或 DSH 会话登录的浏览器不会被要求输入。到期、停用或删除后不能用于新登录，已有 DSH 会话照常使用。",
     "tokenTitle": "令牌管理",
     "tokenSub": "只读展示已保存的令牌（仅显示前后四位）。",
     "tokenPlatform": "平台",
@@ -1027,6 +1027,7 @@ window.__ModuleLoader__.load({
       const [domain, setDomain] = useState('')
       const [port, setPort] = useState('')
       const [domainType, setDomainType] = useState('https')
+      const [webTokenCode, setWebTokenCode] = useState('')
       const [webTokenMinutes, setWebTokenMinutes] = useState('60')
 
       const invoke = useCallback(async (action, label, silent = false) => {
@@ -1125,6 +1126,12 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const randomCode = () => {
+        const bytes = new Uint32Array(1)
+        window.crypto.getRandomValues(bytes)
+        setWebTokenCode(String(10000 + (bytes[0] % 90000)))
+      }
+
       const tokens = Array.isArray(status?.tokens) ? status.tokens : []
       const domains = Array.isArray(status?.domains) ? status.domains : []
       const cf = status?.cloudflare ?? {}
@@ -1165,13 +1172,17 @@ window.__ModuleLoader__.load({
             h('div', null, h('h3', { style: styles.title }, t('shortTitle')), h('p', { style: styles.sub }, t('shortSub'))),
           ),
           h('div', { style: styles.row },
+            h('label', { style: styles.field }, h('span', { style: styles.label }, t('shortCode')),
+              h('input', { style: styles.input, value: webTokenCode, onChange: e => setWebTokenCode(e.target.value.replace(/\D/g, '').slice(0, 5)), placeholder: t('shortPlaceholder'), inputMode: 'numeric' }),
+            ),
+            h('button', { style: styles.ghost, onClick: randomCode }, t('shortRandom')),
             h('label', { style: styles.field }, h('span', { style: styles.label }, t('shortMinutes')),
               h('input', { style: styles.input, value: webTokenMinutes, onChange: e => setWebTokenMinutes(e.target.value.replace(/\D/g, '')), inputMode: 'numeric' }),
             ),
             h('button', {
               style: styles.button,
               disabled: !!busy || !/^\d+$/.test(webTokenMinutes) || Number(webTokenMinutes) < 1,
-              onClick: () => void afterChange(`web-token-add random ${webTokenMinutes.trim()}`),
+              onClick: () => void afterChange(`web-token-add ${webTokenCode.trim() || 'random'} ${webTokenMinutes.trim()}`).then(() => setWebTokenCode('')),
             }, t('shortAdd')),
           ),
           (status?.webTokens ?? []).length
