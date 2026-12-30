@@ -167,35 +167,18 @@ function cookieValue(code) {
   return `${code}.${signature(code)}`
 }
 
-function hasValidCookie(req, state) {
+function tokenForRequest(req, state) {
   const raw = String(req.headers.cookie ?? '')
   const match = raw.split(';').map(part => part.trim()).find(part => part.startsWith(`${COOKIE}=`))
-  if (!match) return false
-  const value = decodeURIComponent(match.slice(COOKIE.length + 1))
+  if (!match) return null
+  let value
+  try { value = decodeURIComponent(match.slice(COOKIE.length + 1)) } catch { return null }
   const [code, sig] = value.split('.')
-  if (!/^\d{5}$/.test(code ?? '') || !sig) return false
+  if (!/^\d{5}$/.test(code ?? '') || !sig) return null
   const expected = Buffer.from(signature(code))
   const given = Buffer.from(sig)
-  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return false
-  return state.tokens.some(item => item.code === code)
-}
-
-// DSH has its own authentication methods (launch-token link, browser pairing).
-// Once a visitor holds a DSH session cookie, or is performing one of those
-// exchanges, the short-token gate should not block them; DSH validates the
-// credential itself and returns 401 if it is invalid.
-function hasDshAuthCookie(req) {
-  return String(req.headers.cookie ?? '').split(';').some(part => {
-    const name = part.trim().split('=')[0]
-    return name.startsWith('dsh-auth-') || name.startsWith('dsh-remote-')
-  })
-}
-
-function bypassShortToken(req, url) {
-  if (hasDshAuthCookie(req)) return true
-  if (url.pathname === '/' && url.searchParams.has('token')) return true
-  if (/^\/pairing\//.test(url.pathname)) return true
-  return false
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
+  return state.tokens.find(item => item.code === code) || null
 }
 
 function launchToken() {
@@ -206,7 +189,17 @@ function launchToken() {
   }
 }
 
-function loginPage(error = '') {
+function loginPage(error = '', hasTokens = true) {
+  const form = hasTokens
+    ? `<form class="card" method="post" action="/__short-token/login">
+<h1>远程通道验证</h1><p>请输入 5 位限时短令牌。它和长令牌等效，可进入完整 DSH，仅在有效期内可用，到期后自动失效。</p>
+<input name="code" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="one-time-code" autofocus required>
+<button type="submit">验证并进入</button>
+${error ? `<div class="error">${error}</div>` : ''}
+</form>`
+    : `<div class="card">
+<h1>公网访问已关闭</h1><p>当前没有有效的网页短令牌。所有公网接入都必须先验证限时短令牌；请在本机 DSH 的「远程通道控制台 → 网页短令牌」生成一个限时令牌后再访问。</p>
+</div>`
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>远程通道验证</title>
@@ -217,12 +210,7 @@ h1{margin:0 0 8px;font-size:20px}p{margin:0 0 20px;font-size:13px;opacity:.65;li
 input{width:100%;padding:12px;border:1px solid #30363d;border-radius:9px;background:#0d1117;color:#e6edf3;font-size:22px;letter-spacing:8px;text-align:center;font-family:ui-monospace,Consolas,monospace}
 button{width:100%;margin-top:14px;padding:11px;border:0;border-radius:9px;background:#1f6feb;color:#fff;font-size:14px;cursor:pointer}
 .error{margin-top:12px;color:#f85149;font-size:12px}
-</style></head><body><form class="card" method="post" action="/__short-token/login">
-<h1>远程通道验证</h1><p>请输入 5 位短令牌码。令牌由 DSH 设置页生成，过期后自动失效。</p>
-<input name="code" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="one-time-code" autofocus required>
-<button type="submit">验证并进入</button>
-${error ? `<div class="error">${error}</div>` : ''}
-</form></body></html>`
+</style></head><body>${form}</body></html>`
 }
 
 function shortCardHtml(lang = 'zh', error = '') {
@@ -233,8 +221,8 @@ function shortCardHtml(lang = 'zh', error = '') {
   return `<form id="short-token-form" action="/__short-token/login" method="post" aria-labelledby="short-token-title">` +
     `<h2 id="short-token-title">${zh ? '输入 5 位短令牌' : 'Enter a 5-digit access code'}</h2>` +
     `<p id="short-token-hint" class="hint">${zh
-      ? '在 DSH 设置 → 远程通道 → 网页短令牌中添加；未添加时此入口不可用，过期后自动失效。'
-      : 'Create one in DSH Settings → Remote channel → Web access codes. Expires automatically.'}</p>` +
+    ? '限时访问码与长令牌等效，请在 DSH 远程通道控制台生成；到期后自动失效。'
+    : 'A time-limited access code with the same access as the long token. Create it in the DSH remote console; it expires automatically.'}</p>` +
     `<input id="short-token" name="code" type="text" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="5 位数字" ` +
     `aria-describedby="short-token-hint short-token-error" ` +
     `required autocomplete="one-time-code" style="text-align:center;letter-spacing:6px;font-family:ui-monospace,Consolas,monospace">` +
@@ -266,23 +254,28 @@ function handleShortTokenRoute(req, res, state) {
   const url = new URL(req.url, 'http://localhost')
   if (url.pathname === '/__short-token/login' && req.method === 'GET') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-    res.end(loginPage())
+    res.end(loginPage('', state.tokens.length > 0))
     return true
   }
   if (url.pathname === '/__short-token/login' && req.method === 'POST') {
     void readBody(req).then(body => {
       const params = new URLSearchParams(body)
       const code = (params.get('code') ?? '').trim()
-      if (!/^\d{5}$/.test(code) || !state.tokens.some(item => item.code === code)) {
+      const matched = /^\d{5}$/.test(code) ? state.tokens.find(item => item.code === code) : null
+      if (!matched) {
         res.writeHead(302, { location: '/?short_error=1', 'cache-control': 'no-store' })
         res.end()
         return
       }
       const token = launchToken()
       const target = token ? `/?token=${encodeURIComponent(token)}` : '/'
+      const expiresAt = matched.expiresAt ? Date.parse(matched.expiresAt) : NaN
+      const maxAge = Number.isFinite(expiresAt)
+        ? Math.max(1, Math.floor((expiresAt - Date.now()) / 1000))
+        : 86400
       res.writeHead(302, {
         location: target,
-        'set-cookie': `${COOKIE}=${encodeURIComponent(cookieValue(code))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`,
+        'set-cookie': `${COOKIE}=${encodeURIComponent(cookieValue(code))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`,
         'cache-control': 'no-store',
       })
       res.end()
@@ -303,7 +296,16 @@ function handleShortTokenRoute(req, res, state) {
 
 const server = http.createServer((req, res) => {
   const requested = new URL(req.url, 'http://localhost')
-  if (req.method === 'POST' && requested.pathname === '/__tunnel-console/target') {
+  if (requested.pathname === '/__tunnel-console/target') {
+    const fromEdge = Boolean(
+      req.headers['cf-connecting-ip'] || req.headers['cf-ray']
+      || req.headers['cf-visitor'] || req.headers['x-forwarded-for'],
+    )
+    if (req.method !== 'POST' || fromEdge) {
+      res.writeHead(fromEdge ? 403 : 405, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(fromEdge ? 'forbidden' : 'method not allowed')
+      return
+    }
     let body = ''
     req.on('data', chunk => {
       if (body.length < 4096) body += chunk
@@ -318,22 +320,28 @@ const server = http.createServer((req, res) => {
     return
   }
   const state = shortState()
-  if (state.tokens.length && handleShortTokenRoute(req, res, state)) return
-  // Gate anonymous page requests with the short-token form, while leaving
-  // launch-token / pairing / existing DSH sessions working as before.
-  if (state.tokens.length && !bypassShortToken(req, new URL(req.url, 'http://localhost')) && !hasValidCookie(req, state)) {
-    const url = new URL(req.url, 'http://localhost')
+  if (handleShortTokenRoute(req, res, state)) return
+  // Every public request must carry a valid, currently active short-token cookie.
+  // DSH auth cookies / launch-token links / pairing paths do NOT bypass this gate.
+  // The short token logs into the same full DSH session as the long token, but the
+  // cookie is only valid while that token is active (expiry is enforced every request).
+  const url = new URL(req.url, 'http://localhost')
+  if (!tokenForRequest(req, state)) {
     if (req.method === 'GET' && url.pathname === '/') {
       const lang = String(req.headers['accept-language'] ?? '').toLowerCase().startsWith('zh') ? 'zh' : 'en'
-      res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-      res.end(loginPage(url.searchParams.get('short_error') === '1' ? (lang === 'zh' ? '短令牌码错误或已过期，请重新输入。' : 'The access code is invalid or expired. Try again.') : ''))
+      const hasTokens = state.tokens.length > 0
+      res.writeHead(hasTokens ? 401 : 403, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      const error = hasTokens && url.searchParams.get('short_error') === '1'
+        ? (lang === 'zh' ? '短令牌码错误、已停用或已过期，请重新输入。' : 'The access code is invalid, disabled, or expired. Try again.')
+        : ''
+      res.end(loginPage(error, hasTokens))
       return
     }
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
-    res.end('short token required')
+    res.end(state.tokens.length ? 'short token required' : 'no active web short token configured')
     return
   }
-  if (req.method === 'GET' && new URL(req.url, 'http://localhost').pathname === '/__pairing-ips') {
+  if (req.method === 'GET' && url.pathname === '/__pairing-ips') {
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
     res.end(JSON.stringify(readPairingIps()))
     return
@@ -419,7 +427,8 @@ server.on('upgrade', (req, clientSocket, head) => {
   const state = shortState()
   const upgradeIp = clientIp(req)
   const cookieNames = String(req.headers.cookie ?? '').split(';').map(part => part.trim().split('=')[0]).filter(Boolean).join(',')
-  if (state.tokens.length && !bypassShortToken(req, new URL(req.url, 'http://localhost')) && !hasValidCookie(req, state)) {
+  const upgradeToken = tokenForRequest(req, state)
+  if (!upgradeToken) {
     console.log(`upgrade denied short-token ip=${upgradeIp} cookies=${cookieNames || '-'}`)
     clientSocket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
     clientSocket.destroy()
@@ -447,6 +456,18 @@ server.on('upgrade', (req, clientSocket, head) => {
     clientSocket.on('error', () => upSocket.destroy())
     upSocket.pipe(clientSocket)
     clientSocket.pipe(upSocket)
+    // Close an already-open WebSocket when its short token expires.
+    const expiresAt = upgradeToken.expiresAt ? Date.parse(upgradeToken.expiresAt) : NaN
+    if (Number.isFinite(expiresAt)) {
+      const timer = setTimeout(() => {
+        try { clientSocket.destroy() } catch {}
+        try { upSocket.destroy() } catch {}
+      }, Math.max(0, expiresAt - Date.now()) + 50)
+      timer.unref?.()
+      const clear = () => clearTimeout(timer)
+      clientSocket.once('close', clear)
+      upSocket.once('close', clear)
+    }
   })
   // A non-101 reply from DSH (e.g. 401 when the browser login cookie is
   // missing/revoked) must be forwarded and the socket closed. Without this,

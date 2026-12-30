@@ -125,12 +125,12 @@ window.__ModuleLoader__.load({
     "authZn": "ZeroNews authorization",
     "authHint": "Authorization opens the provider console in your browser; click Refresh when done.",
     "shortTitle": "Web short tokens",
-    "shortSub": "5-digit codes with a custom lifetime. Public visitors enter the short token before DSH.",
+    "shortSub": "Time-limited access codes with the same power as the long token. Every public request requires a valid code; access ends automatically when it expires.",
     "shortCode": "5-digit code",
     "shortPlaceholder": "Leave blank to generate",
     "shortRandom": "Generate",
     "shortMinutes": "Lifetime (minutes)",
-    "shortAdd": "Add short token",
+    "shortAdd": "Generate time-limited code",
     "shortThCode": "Code",
     "shortThDuration": "Lifetime",
     "shortThExpires": "Expires",
@@ -143,8 +143,8 @@ window.__ModuleLoader__.load({
     "shortEnable": "Enable",
     "shortDisable": "Disable",
     "shortDelete": "Delete",
-    "shortEmpty": "No web short tokens. Once added, public access requires a 5-digit code.",
-    "shortHint": "Short tokens are checked by the local proxy and expire immediately when deleted. Use the hostname configured in your Cloudflare Tunnel.",
+    "shortEmpty": "No active web short token. All public access is closed until you generate a time-limited code.",
+    "shortHint": "The proxy checks the short token on every public request (including WebSockets). Entering it grants the same full DSH access as the long token, limited to its lifetime; expiry, disabling, or deletion closes public access immediately, even for browsers that still hold a DSH session.",
     "tokenTitle": "Token management",
     "tokenSub": "Read-only list of saved tokens (masked).",
     "tokenPlatform": "Platform",
@@ -357,12 +357,12 @@ window.__ModuleLoader__.load({
     "authZn": "ZeroNews 授权",
     "authHint": "授权会在浏览器打开控制台；完成后点“刷新”。",
     "shortTitle": "网页短令牌",
-    "shortSub": "5 位验证码，设置有效时长；公网访问时先验证短令牌，再进入 DSH。",
+    "shortSub": "限时访问令牌：与长令牌等效，可进入完整 DSH；有效期内所有公网访问都必须输入，到期自动失效。",
     "shortCode": "5 位令牌码",
     "shortPlaceholder": "留空随机生成",
     "shortRandom": "随机生成",
     "shortMinutes": "有效时长（分钟）",
-    "shortAdd": "添加短令牌",
+    "shortAdd": "生成限时令牌",
     "shortThCode": "令牌码",
     "shortThDuration": "时长",
     "shortThExpires": "到期",
@@ -375,8 +375,8 @@ window.__ModuleLoader__.load({
     "shortEnable": "启用",
     "shortDisable": "停用",
     "shortDelete": "删除",
-    "shortEmpty": "暂无网页短令牌。添加后公网访问将要求输入 5 位验证码。",
-    "shortHint": "短令牌由本机代理校验；删除或过期后立即失效。公网域名以 Cloudflare Tunnel 配置为准。",
+    "shortEmpty": "暂无有效网页短令牌。所有公网访问已关闭，请生成一个限时令牌。",
+    "shortHint": "本机代理会在每次公网请求（含 WebSocket）校验短令牌。输入后与长令牌一样获得完整 DSH 访问权限，但仅在有效期内；到期、停用或删除后立即失效，即使浏览器仍保留 DSH 登录会话。",
     "tokenTitle": "令牌管理",
     "tokenSub": "只读展示已保存的令牌（仅显示前后四位）。",
     "tokenPlatform": "平台",
@@ -1027,7 +1027,6 @@ window.__ModuleLoader__.load({
       const [domain, setDomain] = useState('')
       const [port, setPort] = useState('')
       const [domainType, setDomainType] = useState('https')
-      const [webTokenCode, setWebTokenCode] = useState('')
       const [webTokenMinutes, setWebTokenMinutes] = useState('60')
 
       const invoke = useCallback(async (action, label, silent = false) => {
@@ -1126,12 +1125,6 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const randomCode = () => {
-        const bytes = new Uint32Array(1)
-        window.crypto.getRandomValues(bytes)
-        setWebTokenCode(String(10000 + (bytes[0] % 90000)))
-      }
-
       const tokens = Array.isArray(status?.tokens) ? status.tokens : []
       const domains = Array.isArray(status?.domains) ? status.domains : []
       const cf = status?.cloudflare ?? {}
@@ -1172,17 +1165,13 @@ window.__ModuleLoader__.load({
             h('div', null, h('h3', { style: styles.title }, t('shortTitle')), h('p', { style: styles.sub }, t('shortSub'))),
           ),
           h('div', { style: styles.row },
-            h('label', { style: styles.field }, h('span', { style: styles.label }, t('shortCode')),
-              h('input', { style: styles.input, value: webTokenCode, onChange: e => setWebTokenCode(e.target.value.replace(/\D/g, '').slice(0, 5)), placeholder: t('shortPlaceholder'), inputMode: 'numeric' }),
-            ),
-            h('button', { style: styles.ghost, onClick: randomCode }, t('shortRandom')),
             h('label', { style: styles.field }, h('span', { style: styles.label }, t('shortMinutes')),
               h('input', { style: styles.input, value: webTokenMinutes, onChange: e => setWebTokenMinutes(e.target.value.replace(/\D/g, '')), inputMode: 'numeric' }),
             ),
             h('button', {
               style: styles.button,
               disabled: !!busy || !/^\d+$/.test(webTokenMinutes) || Number(webTokenMinutes) < 1,
-              onClick: () => void afterChange(`web-token-add ${webTokenCode.trim() || 'random'} ${webTokenMinutes.trim()}`).then(() => setWebTokenCode('')),
+              onClick: () => void afterChange(`web-token-add random ${webTokenMinutes.trim()}`),
             }, t('shortAdd')),
           ),
           (status?.webTokens ?? []).length
