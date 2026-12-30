@@ -4,7 +4,9 @@ $root = $PSScriptRoot
 $proxyScript = Join-Path $root 'dsh-origin-proxy.mjs'
 $listenPort = 63600
 $runDir = Join-Path $env:USERPROFILE '.dsh\cloudflare-run'
-$cfExe = 'C:\Program Files (x86)\cloudflared\cloudflared.exe'
+$cfExe = Join-Path $env:USERPROFILE '.cloudflared\cloudflared.exe'
+if (-not (Test-Path -LiteralPath $cfExe)) { $cfExe = 'C:\Program Files\cloudflared\cloudflared.exe' }
+if (-not (Test-Path -LiteralPath $cfExe)) { $cfExe = 'C:\Program Files (x86)\cloudflared\cloudflared.exe' }
 if (-not (Test-Path -LiteralPath $cfExe)) { $cfExe = 'cloudflared' }
 $cfConfig = Join-Path $env:USERPROFILE '.cloudflared\config.yml'
 New-Item -ItemType Directory -Path $runDir -Force | Out-Null

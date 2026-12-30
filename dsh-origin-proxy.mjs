@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { spawnSync } from 'node:child_process'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, watchFile, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -46,13 +46,20 @@ function discoverPort() {
 let targetPort = Number(process.env.DSH_TARGET_PORT) || discoverPort() || FALLBACK_PORT
 console.log(`DSH origin proxy target: ${TARGET_HOST}:${targetPort}`)
 
-setInterval(() => {
-  const found = discoverPort()
-  if (found && found !== targetPort) {
-    targetPort = found
-    console.log(`DSH origin proxy target changed to ${TARGET_HOST}:${targetPort}`)
-  }
-}, 15000).unref()
+function setTargetPort(port, source) {
+  const next = Number(port)
+  if (!Number.isInteger(next) || next < 1024 || next > 65535) return false
+  if (next === targetPort) return false
+  targetPort = next
+  console.log(`DSH origin proxy target changed to ${TARGET_HOST}:${targetPort} (${source})`)
+  return true
+}
+
+// Event-driven: only re-read the port when the plugin actually rewrites
+// dsh-web-info.json. No 15-second polling loop and no repeated PowerShell discovery.
+watchFile(WEB_INFO_PATH, { interval: 1000 }, () => {
+  setTargetPort(portFromWebInfo(), 'web-info')
+})
 
 function cleanHeaders(headers) {
   const out = { ...headers }
@@ -173,6 +180,24 @@ function hasValidCookie(req, state) {
   return state.tokens.some(item => item.code === code)
 }
 
+// DSH has its own authentication methods (launch-token link, browser pairing).
+// Once a visitor holds a DSH session cookie, or is performing one of those
+// exchanges, the short-token gate should not block them; DSH validates the
+// credential itself and returns 401 if it is invalid.
+function hasDshAuthCookie(req) {
+  return String(req.headers.cookie ?? '').split(';').some(part => {
+    const name = part.trim().split('=')[0]
+    return name.startsWith('dsh-auth-') || name.startsWith('dsh-remote-')
+  })
+}
+
+function bypassShortToken(req, url) {
+  if (hasDshAuthCookie(req)) return true
+  if (url.pathname === '/' && url.searchParams.has('token')) return true
+  if (/^\/pairing\//.test(url.pathname)) return true
+  return false
+}
+
 function launchToken() {
   try {
     return JSON.parse(readFileSync(WEB_INFO_PATH, 'utf8'))?.token ?? ''
@@ -277,8 +302,37 @@ function handleShortTokenRoute(req, res, state) {
 }
 
 const server = http.createServer((req, res) => {
+  const requested = new URL(req.url, 'http://localhost')
+  if (req.method === 'POST' && requested.pathname === '/__tunnel-console/target') {
+    let body = ''
+    req.on('data', chunk => {
+      if (body.length < 4096) body += chunk
+    })
+    req.on('end', () => {
+      let port = 0
+      try { port = Number(JSON.parse(body)?.port) } catch {}
+      const changed = setTargetPort(port, 'push')
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(JSON.stringify({ ok: true, port: targetPort, changed }))
+    })
+    return
+  }
   const state = shortState()
   if (state.tokens.length && handleShortTokenRoute(req, res, state)) return
+  // Gate anonymous page requests with the short-token form, while leaving
+  // launch-token / pairing / existing DSH sessions working as before.
+  if (state.tokens.length && !bypassShortToken(req, new URL(req.url, 'http://localhost')) && !hasValidCookie(req, state)) {
+    const url = new URL(req.url, 'http://localhost')
+    if (req.method === 'GET' && url.pathname === '/') {
+      const lang = String(req.headers['accept-language'] ?? '').toLowerCase().startsWith('zh') ? 'zh' : 'en'
+      res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(loginPage(url.searchParams.get('short_error') === '1' ? (lang === 'zh' ? '短令牌码错误或已过期，请重新输入。' : 'The access code is invalid or expired. Try again.') : ''))
+      return
+    }
+    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+    res.end('short token required')
+    return
+  }
   if (req.method === 'GET' && new URL(req.url, 'http://localhost').pathname === '/__pairing-ips') {
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
     res.end(JSON.stringify(readPairingIps()))
@@ -363,7 +417,10 @@ const server = http.createServer((req, res) => {
 
 server.on('upgrade', (req, clientSocket, head) => {
   const state = shortState()
-  if (state.tokens.length && !hasValidCookie(req, state)) {
+  const upgradeIp = clientIp(req)
+  const cookieNames = String(req.headers.cookie ?? '').split(';').map(part => part.trim().split('=')[0]).filter(Boolean).join(',')
+  if (state.tokens.length && !bypassShortToken(req, new URL(req.url, 'http://localhost')) && !hasValidCookie(req, state)) {
+    console.log(`upgrade denied short-token ip=${upgradeIp} cookies=${cookieNames || '-'}`)
     clientSocket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
     clientSocket.destroy()
     return
@@ -377,6 +434,7 @@ server.on('upgrade', (req, clientSocket, head) => {
     headers: cleanHeaders(req.headers),
   })
   upstream.on('upgrade', (upRes, upstreamSocket, upHead) => {
+    console.log(`upgrade ok ${req.url} ip=${upgradeIp} cookies=${cookieNames || '-'}`)
     upSocket = upstreamSocket
     clientSocket.write('HTTP/1.1 101 Switching Protocols\r\n')
     for (const [key, value] of Object.entries(upRes.headers)) {
@@ -390,9 +448,41 @@ server.on('upgrade', (req, clientSocket, head) => {
     upSocket.pipe(clientSocket)
     clientSocket.pipe(upSocket)
   })
-  upstream.on('error', () => clientSocket.destroy())
-  upstream.end()
+  // A non-101 reply from DSH (e.g. 401 when the browser login cookie is
+  // missing/revoked) must be forwarded and the socket closed. Without this,
+  // the browser WebSocket handshake hangs forever and the UI stays "connecting".
+  upstream.on('response', upRes => {
+    console.log(`upgrade rejected ${req.url} status=${upRes.statusCode} ip=${upgradeIp} cookies=${cookieNames || '-'}`)
+    const headers = { ...upRes.headers }
+    delete headers['transfer-encoding']
+    if (!headers['content-length']) headers['content-length'] = '0'
+    if (!clientSocket.destroyed) {
+      const status = upRes.statusCode ?? 502
+      clientSocket.write(`HTTP/1.1 ${status} ${http.STATUS_CODES[status] ?? 'Bad Gateway'}\r\n`)
+      for (const [key, value] of Object.entries(headers)) {
+        if (Array.isArray(value)) clientSocket.write(`${key}: ${value.join(', ')}\r\n`)
+        else if (value !== undefined) clientSocket.write(`${key}: ${value}\r\n`)
+      }
+      clientSocket.write('\r\n')
+      upRes.on('end', () => clientSocket.destroy())
+      upRes.pipe(clientSocket, { end: false })
+    } else {
+      upRes.resume()
+    }
+    upRes.on('error', () => clientSocket.destroy())
+  })
+  upstream.setTimeout(15000, () => {
+    console.log(`upgrade timeout ${req.url} ip=${upgradeIp}`)
+    upstream.destroy()
+    clientSocket.destroy()
+  })
+  clientSocket.on('close', () => upstream.destroy())
+  upstream.on('error', err => {
+    console.log(`upgrade error ${req.url} ip=${upgradeIp} ${err.message}`)
+    clientSocket.destroy()
+  })
   if (head?.length) upstream.write(head)
+  upstream.end()
 })
 
 server.listen(LISTEN_PORT, '127.0.0.1', () => {

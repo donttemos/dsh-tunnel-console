@@ -94,7 +94,22 @@ window.__ModuleLoader__.load({
     "installTitle": "Install clients",
     "installCf": "Install / update CF",
     "installZn": "Install / update ZeroNews",
-    "installHint": "Already installed tools are not downloaded again. Use /tunnel-console cf-install force to force reinstall.",
+    "installHint": "Install / update CF verifies the latest release and restarts the running tunnel if needed. Use /tunnel-console cf-install force to force a reinstall.",
+    "updateTitle": "Update check",
+    "updateSub": "Compare the installed plugin/cloudflared with npm and GitHub releases.",
+    "updateCheck": "Check updates",
+    "updatePluginNow": "Update plugin now",
+    "updateCfNow": "Update CF now",
+    "updateChecking": "Checking…",
+    "updatePlugin": "Plugin (npm)",
+    "updateRunning": "running",
+    "updateUpToDate": "Up to date",
+    "updateAvailable": "Update available",
+    "updateFailed": "Check failed",
+    "updateRunningOutdated": "Running version outdated",
+    "updateSyncRunning": "Switch running CF",
+    "advancedShow": "More settings",
+    "advancedHide": "Hide settings",
     "authTitle": "One-click authorization",
     "authCf": "CF authorization",
     "authZn": "ZeroNews authorization",
@@ -140,6 +155,36 @@ window.__ModuleLoader__.load({
     "domainDelete": "Delete",
     "domainEmpty": "No domain mappings.",
     "noMainSession": "No recognizable main session on this page; open a conversation and try again."
+    ,"headerDesc": "Manage Cloudflare / ZeroNews tunnels, tokens, access codes and signed-in devices from one console."
+    ,"svcTitle": "Tunnel services"
+    ,"svcSub": "Status and manual switches for the local proxy, Cloudflare Tunnel and logon autostart."
+    ,"svcProxy": "Origin proxy (63600)"
+    ,"svcCloudflared": "Cloudflare Tunnel"
+    ,"svcAutostart": "Logon autostart"
+    ,"svcRunning": "Running"
+    ,"svcStopped": "Stopped"
+    ,"svcOccupied": "Port occupied"
+    ,"svcEnabled": "Enabled"
+    ,"svcDisabled": "Disabled"
+    ,"svcTargetPort": "DSH target port"
+    ,"svcHostname": "Public hostname"
+    ,"svcStartupScript": "Startup script"
+    ,"svcStart": "Start"
+    ,"svcStop": "Stop"
+    ,"svcEnable": "Enable"
+    ,"svcDisable": "Disable"
+    ,"svcRestart": "Restart"
+    ,"svcStartAll": "Start all"
+    ,"svcStopAll": "Stop all"
+    ,"svcBusy": "Working…"
+    ,"svcRefresh": "Refresh"
+    ,"svcHint": "Stopping the proxy or tunnel interrupts public access until started again. The proxy follows DSH's port automatically after a Host restart."
+    ,"svcGenerate": "Generate runtime proxy config"
+    ,"svcGenerateHint": "Writes the runtime reverse-proxy script and launcher into ~/.dsh/cloudflare-run."
+    ,"svcScriptMissing": "proxy script missing / outdated"
+    ,"svcShortTokens": "Web access codes"
+    ,"svcPublicUrl": "Public URL"
+    ,"svcNone": "None"
   },
   "zh": {
     "errorPrefix": "错误：",
@@ -151,6 +196,36 @@ window.__ModuleLoader__.load({
     "noSessionCmd": "未找到当前会话，无法执行命令",
     "unknown": "未知",
     "unknownDevice": "未知设备",
+    "headerDesc": "在一个面板中管理 Cloudflare / ZeroNews 隧道、令牌、访问验证码和已登录设备。",
+    "svcTitle": "内网穿透服务开关",
+    "svcSub": "查看本机反向代理、Cloudflare Tunnel 和开机自启状态，并可手动启动 / 停止。",
+    "svcProxy": "本机反向代理（63600）",
+    "svcCloudflared": "Cloudflare Tunnel",
+    "svcAutostart": "开机自启",
+    "svcRunning": "运行中",
+    "svcStopped": "已停止",
+    "svcOccupied": "端口被占用",
+    "svcEnabled": "已启用",
+    "svcDisabled": "未启用",
+    "svcTargetPort": "DSH 目标端口",
+    "svcHostname": "公网域名",
+    "svcStartupScript": "自启脚本",
+    "svcStart": "启动",
+    "svcStop": "停止",
+    "svcEnable": "启用",
+    "svcDisable": "停用",
+    "svcRestart": "重启",
+    "svcStartAll": "全部启动",
+    "svcStopAll": "全部停止",
+    "svcBusy": "处理中…",
+    "svcRefresh": "刷新",
+    "svcHint": "停止代理或隧道会中断公网访问，需重新开启；Host 重启后代理会自动跟随新的 DSH 端口。",
+    "svcGenerate": "生成运行代理配置",
+    "svcGenerateHint": "重新生成运行代理脚本与启动配置到 ~/.dsh/cloudflare-run。",
+    "svcScriptMissing": "代理脚本缺失或已过期",
+    "svcShortTokens": "网页短令牌",
+    "svcPublicUrl": "公网入口",
+    "svcNone": "无",
     "remoteTitle": "远程登录长令牌",
     "remoteSub": "读取 owner 登录链接，其中包含 Host 启动令牌；Host 重启前可重复使用。",
     "remoteNoService": "当前页面无法访问远程连接服务，请确认已登录 owner 且该地址为可信主机。",
@@ -229,7 +304,22 @@ window.__ModuleLoader__.load({
     "installTitle": "安装客户端",
     "installCf": "安装 / 更新 CF",
     "installZn": "安装 / 更新 ZeroNews",
-    "installHint": "已安装时不会重复下载；强制重装可用命令 /tunnel-console cf-install force。",
+    "installHint": "安装 / 更新 CF 会校验最新版本并同步重启运行中的隧道；强制重装可用命令 /tunnel-console cf-install force。",
+    "updateTitle": "更新检测",
+    "updateSub": "对比 npm 与 GitHub 最新发布版本，提示插件与 cloudflared 更新。",
+    "updateCheck": "检测更新",
+    "updatePluginNow": "立刻更新插件",
+    "updateCfNow": "立刻更新 CF",
+    "updateChecking": "检测中…",
+    "updatePlugin": "插件（npm）",
+    "updateRunning": "运行中",
+    "updateUpToDate": "已是最新",
+    "updateAvailable": "有可用更新",
+    "updateFailed": "检测失败",
+    "updateRunningOutdated": "运行版本落后",
+    "updateSyncRunning": "切换运行版本",
+    "advancedShow": "更多配置",
+    "advancedHide": "收起配置",
     "authTitle": "一键授权",
     "authCf": "CF 授权",
     "authZn": "ZeroNews 授权",
@@ -278,8 +368,8 @@ window.__ModuleLoader__.load({
   }
 }
     const tr = ctx => {
-      const bind = ctx?.locale?.bind
-      return bind ? bind('tunnelConsole') : ((key, params) => {
+      const locale = ctx?.locale
+      return typeof locale?.bind === 'function' ? locale.bind('tunnelConsole') : ((key, params) => {
         const lang = typeof document !== 'undefined' && /^zh/i.test(document.documentElement?.lang || '') ? 'zh' : 'en'
         const template = DICT[lang]?.[key] ?? DICT.en[key] ?? key
         return params ? template.replace(/\{(\w+)\}/g, (m, name) => name in params ? String(params[name]) : m) : template
@@ -291,7 +381,7 @@ window.__ModuleLoader__.load({
       header: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
       headerTitle: { margin: 0, fontSize: 16, fontWeight: 650 },
       headerDesc: { margin: '4px 0 0', fontSize: 12, opacity: .68, lineHeight: 1.5 },
-      card: { border: '1px solid var(--dsh-border, #30363d)', borderRadius: 12, padding: 14, background: 'var(--dsh-panel, transparent)' },
+      card: { border: '1px solid var(--dsw-alias-border-l1, #30363d)', borderRadius: 12, padding: 14, background: 'var(--dsw-alias-bg-layer-1, transparent)' },
       cardHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 },
       title: { margin: 0, fontSize: 13, fontWeight: 600 },
       sub: { margin: '3px 0 0', fontSize: 11, opacity: .6 },
@@ -299,25 +389,25 @@ window.__ModuleLoader__.load({
       row: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
       field: { display: 'flex', flexDirection: 'column', gap: 5, minWidth: 120, flex: '1 1 150px' },
       label: { fontSize: 11, opacity: .72 },
-      input: { padding: '7px 9px', borderRadius: 7, border: '1px solid var(--dsh-border, #30363d)', background: 'var(--dsh-input, rgba(255,255,255,.03))', color: 'inherit', minWidth: 0, fontSize: 12 },
-      button: { padding: '7px 12px', borderRadius: 7, border: '1px solid #1f6feb', background: '#1f6feb', color: '#fff', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 },
-      ghost: { padding: '7px 12px', borderRadius: 7, border: '1px solid var(--dsh-border, #30363d)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 },
-      danger: { padding: '4px 8px', borderRadius: 6, border: '1px solid #8b2c2c', background: 'transparent', color: '#f85149', cursor: 'pointer', fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 },
+      input: { padding: '7px 9px', borderRadius: 7, border: '1px solid var(--dsw-alias-border-l1, #30363d)', background: 'var(--dsw-alias-bg-base, rgba(127,127,127,.04))', color: 'inherit', minWidth: 0, fontSize: 12 },
+      button: { padding: '7px 12px', borderRadius: 7, border: '1px solid var(--dsw-alias-brand-primary, #1f6feb)', background: 'var(--dsw-alias-brand-primary, #1f6feb)', color: '#fff', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 },
+      ghost: { padding: '7px 12px', borderRadius: 7, border: '1px solid var(--dsw-alias-border-l1, #30363d)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 },
+      danger: { padding: '4px 8px', borderRadius: 6, border: '1px solid var(--dsw-alias-state-error-primary, #f85149)', background: 'transparent', color: 'var(--dsw-alias-state-error-primary, #f85149)', cursor: 'pointer', fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 },
       text: { fontSize: 12, lineHeight: 1.55, wordBreak: 'break-all' },
       muted: { fontSize: 11, opacity: .66, lineHeight: 1.5 },
-      error: { fontSize: 12, color: '#f85149' },
-      badge: { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', borderRadius: 999, fontSize: 11, border: '1px solid var(--dsh-border, #30363d)', background: 'rgba(127,127,127,.08)' },
-      badgeOk: { borderColor: '#238636', color: '#3fb950', background: 'rgba(35,134,54,.1)' },
-      badgeOff: { borderColor: '#8b2c2c', color: '#f85149', background: 'rgba(139,44,44,.1)' },
+      error: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary, #f85149)' },
+      badge: { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', borderRadius: 999, fontSize: 11, border: '1px solid var(--dsw-alias-border-l1, #30363d)', background: 'rgba(127,127,127,.08)' },
+      badgeOk: { borderColor: 'var(--dsw-alias-state-success-primary, #3fb950)', color: 'var(--dsw-alias-state-success-primary, #3fb950)', background: 'rgba(35,134,54,.1)' },
+      badgeOff: { borderColor: 'var(--dsw-alias-state-error-primary, #f85149)', color: 'var(--dsw-alias-state-error-primary, #f85149)', background: 'rgba(139,44,44,.1)' },
       statusGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginTop: 10 },
       statusRow: { padding: '8px 10px', borderRadius: 8, background: 'rgba(127,127,127,.06)', fontSize: 11 },
       statusKey: { opacity: .65, display: 'block', marginBottom: 3 },
       statusVal: { fontSize: 12, wordBreak: 'break-all' },
       tableWrap: { width: '100%', maxWidth: '100%', overflowX: 'auto', marginTop: 10 },
       table: { width: '100%', borderCollapse: 'collapse', fontSize: 11, tableLayout: 'fixed' },
-      th: { textAlign: 'left', borderBottom: '1px solid var(--dsh-border, #30363d)', padding: '6px 8px', opacity: .7, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-      td: { borderBottom: '1px solid var(--dsh-border, #30363d)', padding: '6px 8px', verticalAlign: 'middle', overflowWrap: 'anywhere', wordBreak: 'break-word' },
-      actionCell: { position: 'sticky', right: 0, background: 'var(--dsh-panel, #161b22)', whiteSpace: 'nowrap', textAlign: 'right', zIndex: 1 },
+      th: { textAlign: 'left', borderBottom: '1px solid var(--dsw-alias-border-l1, #30363d)', padding: '6px 8px', opacity: .7, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+      td: { borderBottom: '1px solid var(--dsw-alias-border-l1, #30363d)', padding: '6px 8px', verticalAlign: 'middle', overflowWrap: 'anywhere', wordBreak: 'break-word' },
+      actionCell: { position: 'sticky', right: 0, background: 'var(--dsw-alias-bg-layer-1, rgba(127,127,127,.06))', borderLeft: '1px solid var(--dsw-alias-border-l1, transparent)', whiteSpace: 'nowrap', textAlign: 'right', zIndex: 1 },
       pairList: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10, minWidth: 0 },
       pairItem: { border: '1px solid var(--dsh-border, #30363d)', borderRadius: 8, padding: '9px 10px', background: 'rgba(127,127,127,.05)', minWidth: 0, overflow: 'hidden' },
       pairTop: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'nowrap', minWidth: 0 },
@@ -327,23 +417,233 @@ window.__ModuleLoader__.load({
       pairActions: { display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, whiteSpace: 'nowrap' },
       mono: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 11 },
       empty: { marginTop: 10, padding: '10px 12px', borderRadius: 8, fontSize: 11, opacity: .65, background: 'rgba(127,127,127,.06)' },
-      toast: { padding: '8px 12px', borderRadius: 8, fontSize: 12, background: 'rgba(31,111,235,.12)', border: '1px solid rgba(31,111,235,.35)' },
-      toastError: { background: 'rgba(248,81,73,.1)', borderColor: 'rgba(248,81,73,.4)' },
+      toast: { padding: '8px 12px', borderRadius: 8, fontSize: 12, background: 'var(--dsw-alias-bg-layer-2, rgba(31,111,235,.1))', border: '1px solid var(--dsw-alias-border-l2, rgba(31,111,235,.35))' },
+      toastError: { background: 'rgba(248,81,73,.1)', borderColor: 'var(--dsw-alias-state-error-primary, #f85149)' },
       hint: { marginTop: 8, fontSize: 11, opacity: .58, lineHeight: 1.5 },
+      svcRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '9px 10px', borderRadius: 8, background: 'rgba(127,127,127,.06)', minWidth: 0 },
+      svcMeta: { display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 },
+      svcName: { fontSize: 12, fontWeight: 600 },
+      svcDetail: { fontSize: 11, opacity: .6, wordBreak: 'break-all' },
+      svcRows: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 },
+      svcSwitch: { padding: '5px 11px', borderRadius: 999, fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, border: '1px solid var(--dsw-alias-border-l1, #30363d)', background: 'transparent', color: 'inherit' },
+      svcSwitchOn: { borderColor: 'var(--dsw-alias-state-success-primary, #3fb950)', color: 'var(--dsw-alias-state-success-primary, #3fb950)', background: 'rgba(35,134,54,.14)' },
+      svcSwitchOff: { borderColor: 'var(--dsw-alias-state-error-primary, #f85149)', color: 'var(--dsw-alias-state-error-primary, #f85149)', background: 'rgba(139,44,44,.1)' },
     }
 
     function call(ctx, sessionId, action, t) {
-      if (!sessionId) return Promise.reject(new Error(t('noSessionCmd')))
-      return ctx.remote.commands.execute(sessionId, `/tunnel-console ${action}`, []).then(result => {
-        if (!result || !result.ok) throw new Error(result?.error?.message ?? t('commandFailed'))
-        const inner = result.value?.result
-        if (inner?.kind === 'error') throw new Error(inner.text ?? t('operationFailed'))
-        return inner?.text ?? ''
-      })
+      const parts = String(action ?? '').trim().split(/\s+/).filter(Boolean)
+      const name = parts.shift() || ''
+      const args = parts
+      // Direct HTTP action avoids Agent command dispatch and session-log writes;
+      // falls back to the command channel on an older Host.
+      const direct = async () => {
+        const controller = new AbortController()
+        const timeoutMs = name === 'cf-update' || name === 'cf-install force' ? 120000
+          : name === 'plugin-update' ? 60000 : 12000
+        const timer = setTimeout(() => controller.abort(), timeoutMs)
+        try {
+          const response = await fetch('/__tunnel-console/action', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: name, args }),
+            signal: controller.signal,
+          })
+          if (response.status === 404 || response.status === 401) return null
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          const result = await response.json()
+          if (result?.kind === 'error') throw new Error(result.text ?? t('operationFailed'))
+          return result?.text ?? ''
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+      const candidates = [sessionId]
+      try {
+        const snap = ctx.sessions?.list?.getSnapshot?.()
+        for (const row of Object.values(snap?.byId ?? {})) {
+          if (row?.origin !== 'subagent' && row?.id && !candidates.includes(row.id)) candidates.push(row.id)
+        }
+      } catch {}
+      return (async () => {
+        let text = null
+        try { text = await direct() } catch {}
+        if (text !== null) return text
+        if (!sessionId) return Promise.reject(new Error(t('noSessionCmd')))
+        let lastError
+        for (const id of candidates) {
+          try {
+            const result = await ctx.remote.commands.execute(id, `/tunnel-console ${action}`, [])
+            if (!result || !result.ok) throw new Error(result?.error?.message ?? t('commandFailed'))
+            const inner = result.value?.result
+            if (inner?.kind === 'error') throw new Error(inner.text ?? t('operationFailed'))
+            return inner?.text ?? ''
+          } catch (error) {
+            lastError = error
+            if (!/subagent routing|agent-busy/.test(String(error?.message ?? ''))) break
+          }
+        }
+        throw lastError
+      })()
+    }
+
+    // Direct authenticated HTTP status avoids the Agent command/session-log
+    // roundtrip on page open; falls back to the command channel on older Hosts.
+    async function fetchStatus(force, timeoutMs = 8000) {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), timeoutMs)
+      try {
+        const response = await fetch(`/__tunnel-console/status${force ? '?force=1' : ''}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        })
+        if (response.status === 404 || response.status === 401) return null
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return await response.text()
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+
+    const STATUS_CACHE_KEY = `tunnel-console:status:${typeof location !== 'undefined' ? location.host : ''}`
+    const readCachedStatus = () => {
+      try { return JSON.parse(sessionStorage.getItem(STATUS_CACHE_KEY) || 'null') } catch { return null }
+    }
+    const writeCachedStatus = text => {
+      try { sessionStorage.setItem(STATUS_CACHE_KEY, text) } catch {}
     }
 
     function Badge({ ok, children }) {
       return h('span', { style: { ...styles.badge, ...(ok ? styles.badgeOk : styles.badgeOff) } }, children)
+    }
+
+    function TunnelServicesCard({ status, busy, onAction, onGenerate, t }) {
+      const proxy = status?.proxy ?? {}
+      const tunnel = status?.tunnel ?? {}
+      const autostart = status?.autostart ?? {}
+      const web = status?.web ?? {}
+      const webTokens = Array.isArray(status?.webTokens) ? status.webTokens : []
+      const proxyLabel = proxy.running ? t('svcRunning') : proxy.listening ? t('svcOccupied') : t('svcStopped')
+      const tunnelLabel = tunnel.running ? t('svcRunning') : t('svcStopped')
+      const autostartLabel = autostart.enabled ? t('svcEnabled') : t('svcDisabled')
+      const rows = [
+        {
+          key: 'proxy',
+          name: t('svcProxy'),
+          state: proxyLabel,
+          ok: !!proxy.running,
+          detail: `${t('svcTargetPort')}: ${proxy.targetPort || web.port || '—'}${proxy.pid ? ` · PID ${proxy.pid}` : ''}${proxy.assetsReady === false ? ` · ${t('svcScriptMissing')}` : ''}`,
+          action: proxy.running ? 'proxy-stop' : 'proxy-start',
+          label: proxy.running ? t('svcStop') : t('svcStart'),
+        },
+        {
+          key: 'tunnel',
+          name: t('svcCloudflared'),
+          state: tunnelLabel,
+          ok: !!tunnel.running,
+          detail: `${t('svcHostname')}: ${tunnel.hostname || '—'}${tunnel.pid ? ` · PID ${tunnel.pid}` : ''}`,
+          action: tunnel.running ? 'tunnel-stop' : 'tunnel-start',
+          label: tunnel.running ? t('svcStop') : t('svcStart'),
+        },
+        {
+          key: 'autostart',
+          name: t('svcAutostart'),
+          state: autostartLabel,
+          ok: !!autostart.enabled,
+          detail: autostart.script ? `${t('svcStartupScript')}: ${autostart.script}` : '—',
+          action: autostart.enabled ? 'autostart-off' : 'autostart-on',
+          label: autostart.enabled ? t('svcDisable') : t('svcEnable'),
+        },
+      ]
+      return h('div', { style: styles.card },
+        h('div', { style: styles.cardHead },
+          h('div', null,
+            h('h3', { style: styles.title }, t('svcTitle')),
+            h('p', { style: styles.sub }, t('svcSub')),
+          ),
+          h('div', { style: styles.row },
+            h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onGenerate() }, t('svcGenerate')),
+            h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onAction('tunnel-up') }, t('svcStartAll')),
+            h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onAction('tunnel-down') }, t('svcStopAll')),
+          ),
+        ),
+        h('div', { style: styles.svcRows }, rows.map(row =>
+          h('div', { key: row.key, style: styles.svcRow },
+            h('div', { style: styles.svcMeta },
+              h('div', { style: styles.row, gap: 6 },
+                h('span', { style: styles.svcName }, row.name),
+                h('span', { style: { ...styles.badge, ...(row.ok ? styles.badgeOk : styles.badgeOff) } }, row.state),
+              ),
+              h('div', { style: styles.svcDetail }, row.detail),
+            ),
+            h('button', {
+              role: 'switch',
+              'aria-checked': row.ok,
+              style: { ...styles.svcSwitch, ...(row.ok ? styles.svcSwitchOn : styles.svcSwitchOff) },
+              disabled: !!busy,
+              onClick: () => void onAction(row.action),
+            }, busy === row.action ? t('svcBusy') : row.label),
+          ),
+        )),
+        h('div', { style: styles.statusGrid },
+          h('div', { style: styles.statusRow },
+            h('span', { style: styles.statusKey }, t('svcPublicUrl')),
+            h('span', { style: styles.statusVal }, tunnel.hostname ? `https://${tunnel.hostname}` : '—'),
+          ),
+          h('div', { style: styles.statusRow },
+            h('span', { style: styles.statusKey }, t('svcShortTokens')),
+            h('span', { style: styles.statusVal }, webTokens.length ? `${webTokens.length}` : t('svcNone')),
+          ),
+        ),
+        h('div', { style: styles.hint }, t('svcHint')),
+        h('div', { style: styles.hint }, t('svcGenerateHint')),
+      )
+    }
+
+    function UpdateCard({ status, busy, onCheck, onUpdatePlugin, onUpdateCf, onSync, t }) {
+      const update = status?.update
+      const plugin = update?.plugin ?? {}
+      const cf = update?.cloudflared ?? {}
+      const checking = !update || !update.at
+      const pluginBadge = checking
+        ? { ok: false, text: t('updateChecking') }
+        : plugin.updateAvailable
+          ? { ok: false, text: `${t('updateAvailable')} ${plugin.latest}` }
+          : plugin.error ? { ok: false, text: t('updateFailed') } : { ok: true, text: t('updateUpToDate') }
+      const cfBadge = cf.runningOutdated
+        ? { ok: false, text: t('updateRunningOutdated') }
+        : cf.updateAvailable
+          ? { ok: false, text: `${t('updateAvailable')} ${cf.latest}` }
+          : checking ? { ok: false, text: t('updateChecking') }
+            : cf.error ? { ok: false, text: t('updateFailed') } : { ok: true, text: t('updateUpToDate') }
+      return h('div', { style: styles.card },
+        h('div', { style: styles.cardHead },
+          h('div', null, h('h3', { style: styles.title }, t('updateTitle')), h('p', { style: styles.sub }, t('updateSub'))),
+          h('div', { style: styles.row },
+            h(Badge, { ok: pluginBadge.ok }, pluginBadge.text),
+            h(Badge, { ok: cfBadge.ok }, cfBadge.text),
+          ),
+        ),
+        h('div', { style: styles.statusGrid },
+          h('div', { style: styles.statusRow },
+            h('span', { style: styles.statusKey }, t('updatePlugin')),
+            h('span', { style: styles.statusVal, ...styles.mono }, `${plugin.installed ?? '—'}${plugin.latest ? ` → ${plugin.latest}` : ''}`),
+            plugin.updateAvailable ? h('div', { style: { marginTop: 6 } },
+              h('button', { style: styles.button, onClick: onUpdatePlugin, disabled: !!busy }, t('updatePluginNow'))) : null,
+          ),
+          h('div', { style: styles.statusRow },
+            h('span', { style: styles.statusKey }, 'cloudflared'),
+            h('span', { style: styles.statusVal, ...styles.mono },
+              `${cf.installed ?? '—'}${cf.latest ? ` → ${cf.latest}` : ''}${cf.runningVersion && cf.runningVersion !== cf.installed ? ` (${t('updateRunning')}: ${cf.runningVersion})` : ''}`),
+            (cf.updateAvailable || cf.runningOutdated) ? h('div', { style: { marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' } },
+              cf.updateAvailable ? h('button', { style: styles.button, onClick: onUpdateCf, disabled: !!busy }, t('updateCfNow')) : null,
+              cf.runningOutdated ? h('button', { style: styles.ghost, onClick: onSync, disabled: !!busy }, t('updateSyncRunning')) : null,
+            ) : null,
+          ),
+        ),
+        h('div', { style: styles.row },
+          h('button', { style: styles.ghost, onClick: onCheck, disabled: !!busy }, t('updateCheck')),
+        ),
+      )
     }
 
     function RemoteAccessCard({ ctx, setMessage }) {
@@ -411,7 +711,7 @@ window.__ModuleLoader__.load({
     function PairingCard({ ctx, setMessage }) {
       const t = tr(ctx)
       const [requests, setRequests] = useState([])
-      const [pollMs, setPollMs] = useState(2000)
+      const [pollMs, setPollMs] = useState(5000)
       const [error, setError] = useState('')
       const [notice, setNotice] = useState('')
       const [busyId, setBusyId] = useState('')
@@ -428,22 +728,24 @@ window.__ModuleLoader__.load({
           if (result?.ok === false) throw new Error(result?.error?.message ?? t('readFailed'))
           const value = result?.value ?? result
           let list = Array.isArray(value?.requests) ? value.requests : []
-          try {
-            const ipRes = await fetch('/__pairing-ips', { signal: controller.signal, cache: 'no-store' })
-            if (ipRes.ok) {
-              const map = await ipRes.json()
-              list = list.map(item => {
-                const hit = map?.[item.id] ?? map?.[item.code]
-                const current = String(item.sourceIp ?? '')
-                if (hit?.ip && (!current || /^(127\.|::1|localhost)/i.test(current))) {
-                  return { ...item, sourceIp: hit.ip, authority: hit.authority ?? item.authority }
-                }
-                return item
-              })
-            }
-          } catch {}
+          if (list.length > 0) {
+            try {
+              const ipRes = await fetch('/__pairing-ips', { signal: controller.signal, cache: 'no-store' })
+              if (ipRes.ok) {
+                const map = await ipRes.json()
+                list = list.map(item => {
+                  const hit = map?.[item.id] ?? map?.[item.code]
+                  const current = String(item.sourceIp ?? '')
+                  if (hit?.ip && (!current || /^(127\.|::1|localhost)/i.test(current))) {
+                    return { ...item, sourceIp: hit.ip, authority: hit.authority ?? item.authority }
+                  }
+                  return item
+                })
+              }
+            } catch {}
+          }
           setRequests(list)
-          setPollMs(Number(value?.pollIntervalMs) > 0 ? Number(value.pollIntervalMs) : 2000)
+          setPollMs(Math.max(5000, Number(value?.pollIntervalMs) > 0 ? Number(value.pollIntervalMs) : 5000))
           setError('')
         } catch (caught) {
           if (!controller.signal.aborted) setError(caught?.message ?? String(caught))
@@ -633,14 +935,21 @@ window.__ModuleLoader__.load({
       const useSessions = props.useSessions
       const sessionId = useSessions(state => {
         const rows = Object.values(state?.byId ?? {})
-        return rows.find(candidate => (candidate.retainedBy?.mainView ?? 0) > 0)?.id
-          ?? state?.ids?.[0]
-          ?? rows[0]?.id
+        const byId = state?.byId ?? {}
+        // Subagent sessions (origin: 'subagent') cannot execute slash commands;
+        // only pick ordinary main sessions for /tunnel-console.
+        const isMain = candidate => candidate && candidate.origin !== 'subagent'
+        const ids = Array.isArray(state?.ids) ? state.ids : []
+        return rows.find(candidate => isMain(candidate) && (candidate.retainedBy?.mainView ?? 0) > 0)?.id
+          ?? ids.map(id => byId[id]).find(isMain)?.id
+          ?? rows.find(isMain)?.id
+          ?? ids[0]
       })
 
-      const [status, setStatus] = useState(null)
+      const [status, setStatus] = useState(readCachedStatus)
       const [message, setMessage] = useState('')
       const [busy, setBusy] = useState('')
+      const [showAdvanced, setShowAdvanced] = useState(false)
       const [tokenProvider, setTokenProvider] = useState('cf')
       const [tokenName, setTokenName] = useState('main')
       const [tokenValue, setTokenValue] = useState('')
@@ -652,40 +961,77 @@ window.__ModuleLoader__.load({
       const [webTokenCode, setWebTokenCode] = useState('')
       const [webTokenMinutes, setWebTokenMinutes] = useState('60')
 
-      const invoke = useCallback(async (action, label) => {
-        setBusy(label ?? action)
-        setMessage('')
+      const invoke = useCallback(async (action, label, silent = false) => {
+        if (!silent) {
+          setBusy(label ?? action)
+          setMessage('')
+        }
         try {
           const text = await call(ctx, sessionId, action, t)
-          setMessage(text || t('done'))
+          if (!silent) setMessage(text || t('done'))
           return text
         } catch (error) {
-          setMessage(t('errorPrefix') + (error?.message ?? String(error)))
+          if (!silent) setMessage(t('errorPrefix') + (error?.message ?? String(error)))
           return ''
         } finally {
-          setBusy('')
+          if (!silent) setBusy('')
         }
       }, [ctx, sessionId])
 
-      const refresh = useCallback(async () => {
-        const text = await invoke('status', t('refresh'))
-        if (!text) return
-        try {
-          setStatus(JSON.parse(text))
+      const refresh = useCallback(async (silent = false) => {
+        if (!silent) {
+          setBusy(t('refresh'))
           setMessage('')
-        } catch {
-          setStatus({ raw: text })
         }
-      }, [invoke])
+        try {
+          let text = null
+          try { text = await fetchStatus(!silent) } catch {}
+          if (!text) text = await call(ctx, sessionId, silent ? 'status' : 'status force', t)
+          if (!text) return
+          writeCachedStatus(text)
+          try {
+            setStatus(JSON.parse(text))
+            if (!silent) setMessage('')
+          } catch {
+            setStatus({ raw: text })
+          }
+        } catch (error) {
+          if (!silent) setMessage(t('errorPrefix') + (error?.message ?? String(error)))
+        } finally {
+          if (!silent) setBusy('')
+        }
+      }, [ctx, sessionId, t])
 
       useEffect(() => {
-        if (sessionId) void refresh()
+        void refresh(true)
+      }, [refresh])
+
+      useEffect(() => {
+        if (!sessionId) return
+        const timer = setInterval(() => {
+          if (document.visibilityState !== 'hidden') void refresh(true)
+        }, 20000)
+        return () => clearInterval(timer)
       }, [sessionId, refresh])
+
+      const runServiceAction = useCallback(async action => {
+        setBusy(action)
+        setMessage('')
+        try {
+          const text = await call(ctx, sessionId, action, t)
+          setMessage(action === 'proxy-generate' && text ? text : t('done'))
+        } catch (error) {
+          setMessage(t('errorPrefix') + (error?.message ?? String(error)))
+        } finally {
+          setBusy('')
+          await refresh(true)
+        }
+      }, [ctx, sessionId, t, refresh])
 
       const afterChange = async action => {
         const text = await invoke(action)
-        if (!message.startsWith(t('errorPrefix'))) {
-          await refresh()
+        if (text) {
+          await refresh(true)
           setMessage(t('done'))
         }
       }
@@ -710,7 +1056,19 @@ window.__ModuleLoader__.load({
             h('p', { style: styles.headerDesc }, t('headerDesc')),
           ),
           h('button', { style: styles.ghost, onClick: () => void refresh(), disabled: !!busy }, busy || t('refresh')),
+          h('button', { style: styles.ghost, onClick: () => setShowAdvanced(value => !value) }, showAdvanced ? t('advancedHide') : t('advancedShow')),
         ),
+
+        h(TunnelServicesCard, { status, busy, onAction: runServiceAction, onGenerate: () => runServiceAction('proxy-generate'), t }),
+        h(UpdateCard, {
+          status,
+          busy,
+          onCheck: () => void afterChange('update-check'),
+          onUpdatePlugin: () => void afterChange('plugin-update'),
+          onUpdateCf: () => void afterChange('cf-update'),
+          onSync: () => void afterChange('cf-align'),
+          t,
+        }),
 
         h('div', { style: styles.card },
           h('div', { style: styles.cardHead },
@@ -739,7 +1097,7 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.card },
             h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('installTitle')))),
             h('div', { style: styles.row },
-              h('button', { style: styles.button, onClick: () => void afterChange('cf-install'), disabled: !!busy }, t('installCf')),
+              h('button', { style: styles.button, onClick: () => void afterChange('cf-update'), disabled: !!busy }, t('installCf')),
               h('button', { style: styles.button, onClick: () => void afterChange('zn-install'), disabled: !!busy }, t('installZn')),
             ),
             h('div', { style: styles.hint }, t('installHint')),
@@ -752,10 +1110,11 @@ window.__ModuleLoader__.load({
             ),
             h('div', { style: styles.hint }, t('authHint')),
           ),
-          h(RemoteAccessCard, { ctx, setMessage }),
-          h(PairingCard, { ctx, setMessage }),
         ),
 
+        showAdvanced ? h(React.Fragment, null,
+          h(RemoteAccessCard, { ctx, setMessage }),
+          h(PairingCard, { ctx, setMessage }),
         h('div', { style: styles.card },
           h('div', { style: styles.cardHead },
             h('div', null, h('h3', { style: styles.title }, t('shortTitle')), h('p', { style: styles.sub }, t('shortSub'))),
@@ -878,6 +1237,7 @@ window.__ModuleLoader__.load({
         ),
 
         h(DeviceCard, { deviceHubRef: props.deviceHubRef, useResource: props.useResource, setMessage, ctx }),
+        ) : null,
 
         message ? h('div', { style: { ...styles.toast, ...(message.startsWith(t('errorPrefix')) ? styles.toastError : {}) } }, message) : null,
         sessionId ? null : h('div', { style: styles.error }, t('noMainSession')),
@@ -906,7 +1266,7 @@ window.__ModuleLoader__.load({
           name: 'plugins.detail.section',
           id: 'tunnel-console',
           order: 40,
-          label: ctx.locale?.resolveText({ zh: 'DSH 内网穿透控制台', en: 'DSH Tunnel Console' }) ?? 'DSH Tunnel Console',
+          label: ctx.locale?.resolveText({ zh: 'DSH 内网穿透控制台', 'zh-cn': 'DSH 内网穿透控制台', en: 'DSH Tunnel Console' }) ?? 'DSH Tunnel Console',
         }, props => {
           if (props.subject?.kind !== 'bundle') return null
           if (props.subject.pkg?.name !== '@local/tunnel-console') return null
@@ -916,7 +1276,7 @@ window.__ModuleLoader__.load({
           name: 'settings.section',
           id: 'tunnel-console',
           order: 60,
-          label: ctx.locale?.resolveText({ zh: 'DSH 内网穿透控制台', en: 'DSH Tunnel Console' }) ?? 'DSH Tunnel Console',
+          label: ctx.locale?.resolveText({ zh: 'DSH 内网穿透控制台', 'zh-cn': 'DSH 内网穿透控制台', en: 'DSH Tunnel Console' }) ?? 'DSH Tunnel Console',
         }, props => h(Section, { ...props, ctx, deviceHubRef, useSessions })))
         return () => {
           detail?.()
