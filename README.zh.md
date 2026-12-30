@@ -1,42 +1,166 @@
-# DSH 内网穿透控制台
+# DSH Tunnel Console
 
 [English](./README.md)
 
-为没有公网 IP 的 DeepSeek Harness (DSH) Web GUI 建立稳定的公网 HTTPS 通道（基于 Cloudflare Tunnel）。
+> 在 DeepSeek Harness（DSH）里集中管理内网穿透、一键云隧道初始化、运行服务、更新检测、限时短令牌、远程登录、配对审批和已登录设备的插件。
 
-- 动态端口发现：DSH 每次重启都会换一个本地 Web 端口；插件写入 `~/.dsh/dsh-web-info.json`（端口 + 启动令牌），`dsh-origin-proxy.mjs` 自动跟随。
-- 可信 Host / Origin：代理沿用隧道请求的 `Host` 头作为公网权威地址，使 DSH 的二维码登录和配对信任检查通过；发布代码中不写死任何真实域名。
-- 真实客户端 IP：使用 Cloudflare 的 `CF-Connecting-IP` 替换配对审批中的 `127.0.0.1`。
-- 插件界面（DSH → 设置 → DSH Tunnel Console）：Cloudflare / ZeroNews 安装与登录、服务开关、域名管理、令牌管理、更新检测、远程登录链接、配对审批、已登录设备、5 位数字短期访问码。
+![DSH Tunnel Console](./tunnel-console-plugin/icon.png)
 
-## 文件
+DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-| 路径 | 用途 |
-| --- | --- |
-| `tunnel-console-plugin/` | DSH 宿主 + 客户端插件（仓库内 `@local/tunnel-console`，v1.2.6；npm 发布为 `dsh-tunnel-console`） |
-| `dsh-origin-proxy.mjs` | 动态反向代理，监听 `127.0.0.1:63600` |
-| `start-tunnel.ps1` | 幂等启动代理与 cloudflared |
-| `install.ps1` | 注册插件链接与开机自启 |
-| `cloudflared.config.example.yml` | Cloudflare Tunnel 配置模板 |
+**当前版本：1.2.6**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+
+## 新用户：一键配置
+
+新机器只需要三步：**填公网域名 → 选 Cloudflare 或 ZeroNews → 点「授权并一键配置」→ 浏览器完成登录**。
+
+1. 在 DSH 中安装并启用 `dsh-tunnel-console`（见下方安装）。
+2. 打开插件详情页或 **设置 → DSH Tunnel Console**。
+3. 在首页顶部的「一键配置」卡片里填写公网域名（例如 `your-domain.example.com`），选择平台，点击「授权并一键配置」。未安装对应命令行工具时会自动安装。
+4. 在弹出的浏览器页面完成 Cloudflare / ZeroNews 授权。回到页面可看到实时进度；完成后会显示 `https://你的域名`。
+
+授权完成后自动完成：
+
+- **Cloudflare**：接管已有 Dashboard 托管隧道（或新建本机隧道 + DNS CNAME 路由）；生成 `~/.cloudflared/config.yml` 与隧道凭据；将远端 ingress 对齐到固定代理端口 `http://127.0.0.1:63600`；写回 DSH `trustedHosts` / `publicUrl`；启动本机代理与隧道；启用开机自启。
+- **ZeroNews**：创建域名映射、启动本机代理、写回 DSH `trustedHosts` / `publicUrl`、启用开机自启。
+- 首次初始化时若没有有效短令牌，插件会自动生成一个默认 **24 小时有效**的 5 位网页短令牌，可在「网页短令牌」卡片中查看完整访问码。
+
+命令行等价入口：
+
+```
+/tunnel-console setup cf your-domain.example.com
+/tunnel-console setup zn your-domain.example.com
+```
+
+`setup` 立即返回，授权等待在后台每 2 秒轮询一次、最长 5 分钟；进度与错误显示在 `status.setup` 与首页卡片中。
 
 ## 安装
 
-> 只需安装 DSH 插件时，可直接在 DSH 插件管理器中按 npm 包名 `dsh-tunnel-console` 安装，无需克隆本仓库；插件说明见 [tunnel-console-plugin/README.zh.md](./tunnel-console-plugin/README.zh.md)。
+在 DSH 插件管理器中按 npm 包名安装：
 
-1. 安装 [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) 并登录：
-   ```
-   cloudflared tunnel login
-   cloudflared tunnel create dsh-web
-   cloudflared tunnel route dns dsh-web your-domain.example.com
-   ```
-2. 复制 `cloudflared.config.example.yml` 到 `%USERPROFILE%\.cloudflared\config.yml`，填写隧道 UUID、凭据路径和你的域名。
-3. 在 DSH Web GUI → 设置 → 远程连接 → Trusted hosts 中添加你的公网域名（例如 `your-domain.example.com`）。
-4. 运行 `powershell -ExecutionPolicy Bypass -File .\install.ps1`，再运行 `powershell -ExecutionPolicy Bypass -File .\start-tunnel.ps1`。
-5. 打开 `https://your-domain.example.com/`。
+```
+dsh-tunnel-console
+```
 
-## 说明
+或在 profile 目录（如 `~/.dsh/profiles/desktop`）执行：
 
-- 代理从请求的 `Host` 头推导公网权威地址；真实域名只配置在你本机的 `cloudflared` 配置和 DSH 可信主机里，不要写进发布源码。
-- DSH 启动令牌每次 Host 重启都会变化；`https://<你的域名>/?token=<启动令牌>` 在 Host 重启前有效。
-- 网页短令牌是所有公网流量的强制访问门禁（5 位、带有效期），由本机代理校验；短令牌保存在 `~/.dsh/dsh-web-short-tokens.json`，签名密钥在 `~/.dsh/dsh-web-short-secret`。
-- 配对真实 IP 缓存在 `~/.dsh/dsh-pairing-ips.json`（30 分钟 TTL），由插件界面合并显示，因为 DSH 自身配对表读取的是代理后的 TCP 对端地址。
+```
+pnpm add dsh-tunnel-console
+```
+
+安装/更新后重启或重载插件并启用 `dsh-tunnel-console`。
+
+### 首次使用与更新
+
+- **启动与开机自启**：首次 `setup` / `proxy-generate` 成功后会启动本机代理与隧道并自动启用开机自启；已有机器可在「内网穿透服务开关」中手动切换。
+- **项目自带的手动脚本**（`start-tunnel.ps1`、`install.ps1`、`cloudflared.config.example.yml`）仍保留在仓库根目录，供不通过插件安装的离线/开发场景使用；正常使用请优先选择插件内的「一键配置」。
+- **更新**：插件内「更新检测」会对比 npm 最新版本与 GitHub `cloudflared` 最新发布；支持一键更新插件、更新 `cloudflared`、切换运行中的二进制版本。
+
+## 网页短令牌：公网唯一访问闸门
+
+> 从 v1.2.6 起，所有公网访问都必须先输入有效的网页短令牌；短令牌与长令牌等效，只是有时间限制。
+
+- **强制范围**：页面、静态资源、API、配对路径、`/?token=` 长令牌链接、WebSocket 全部经过短令牌校验。已有 DSH 登录 Cookie 不再绕过闸门。
+- **限时完整权限**：输入 5 位短令牌后获得与长令牌相同的完整 DSH 访问权限；Cookie 有效期严格等于令牌剩余时长，每个请求都会重新校验令牌是否仍启用且未过期。
+- **到期即断开**：到期、停用或删除后，即使浏览器仍保留 DSH 会话也会立刻被拦截；已建立的 WebSocket 会在到期时断开。
+- **没有有效令牌时**：公网返回「公网访问已关闭」页面；插件启动时若没有有效短令牌，会自动生成一个默认 24 小时有效的 5 位令牌，完整代码显示在「网页短令牌」卡片中。
+- **生成与管理**：在卡片中填写有效时长（1–43200 分钟）点击「生成限时令牌」即可自动生成随机 5 位码；支持续时、停用/启用、删除。不再需要手动填写 5 位码或点击随机生成。
+- **注意**：公网打开「远程登录长令牌」链接前同样需要先通过短令牌；本机 DSH 端口不受代理闸门影响，可在本机生成/续期短令牌。
+
+## 界面
+
+默认首页只显示核心卡片：
+
+1. **一键配置**（平台 + 域名 + 授权并一键配置）
+2. **内网穿透服务开关**（本机反向代理 `127.0.0.1:63600`、Cloudflare Tunnel、开机自启；全部启动 / 全部停止）
+3. **更新检测**
+4. **远程登录长令牌**
+5. **配对申请**
+6. **网页短令牌**
+
+其他内容折叠在 **「高级 / 诊断」**：运行配置（重新生成代理脚本与配置的 `proxy-generate`）、运行状态详情、安装客户端、CF / ZeroNews 手动授权、令牌只读列表、域名 / 端口映射、已登录设备。
+
+## 主要功能
+
+- **一键配置向导**：状态接口返回 `setup: { pending, provider, domain, step, message, error, url }`，前端自动轮询并显示进度、成功地址或可操作错误（如授权超时、域名不在授权 zone、DNS 冲突）。
+- **内网穿透服务开关**：集中查看并控制本机反向代理、Cloudflare Tunnel 与开机自启；运行脚本内置于 npm 包并自动生成到 `~/.dsh/cloudflare-run`。
+- **动态端口跟随**：自动把当前 DSH Web 端口和启动令牌写入 `~/.dsh/dsh-web-info.json`；代理通过事件驱动（监听文件变化 + 本机推送）即时跟随 DSH 重启后的新端口，不再定时轮询。
+- **托管隧道支持**：自动识别/接管 Dashboard 托管隧道 token，token 模式进程可被正确识别、停止、重启；支持 `cf-import-token` 导入已有托管隧道 Token。
+- **远端 ingress 对齐**：托管隧道远端 ingress 自动改为 `http://127.0.0.1:63600`（保留其他 hostname 规则与 `originRequest`；重复执行幂等）；完整 `config.yml` 不会被覆盖，旧配置会备份。
+- **域名显示**：公网域名按「保存的域名映射 → 本机 `config.yml` ingress → Cloudflare 远端 ingress（缓存 60s）」解析，token 模式没有本地 `ingress:` 也能正确显示。
+- **可信 Host / Origin 与真实 IP**：`trustedHosts` / `publicUrl` 自动写回（合并继承默认字段）；代理沿用公网 `Host` 并利用 `CF-Connecting-IP` 还原配对审批真实来源 IP。
+- **客户端安装与更新**：自动下载 `cloudflared` / `zeronews` 并加入用户 PATH；`cloudflared` 在 GitHub 不可达时回退 `gh-proxy.com`；支持更新运行中版本对齐。
+- **更新检测**：后台检查 npm 插件与 GitHub `cloudflared` 最新版本并缓存，可一键更新插件、更新 `cloudflared` 或切换运行版本。
+- **远程登录长令牌**：读取 owner 登录链接（包含 Host 启动令牌）并一键复制；Host 重启前可重复使用（公网使用前仍需先输入有效短令牌）。
+- **配对审批**：显示待审批浏览器配对申请及真实来源 IP，核对配对码后可批准或拒绝。
+- **已登录设备**：查看设备类型、在线状态、最近登录与 TLS 状态，可让其他设备退出登录。
+
+## 命令
+
+界面会优先调用受认证的本机 HTTP 动作接口，旧 Host 自动回退到 Host 命令 `/tunnel-console <action> [args]`；所有后端命令仍可直接调用，用于兼容和诊断。
+
+### 一键配置与状态控制
+
+| 命令 | 作用 |
+| --- | --- |
+| `setup <cf\|zn> <domain>` | 一键配置：保存域名 → 打开授权页 → 后台等待授权并自动配置代理、隧道、DNS/ingress、信任域、自启 |
+| `status [force]` | 输出状态 JSON（Web 端口、代理/隧道/自启、更新、`setup`、域名、短令牌等） |
+| `proxy-generate` | 诊断：重新生成运行代理脚本、`config.yml` 与隧道凭据 |
+| `proxy-start` / `proxy-stop` / `proxy-restart` | 启动 / 停止 / 重启本机反向代理（`127.0.0.1:63600`） |
+| `tunnel-start` / `tunnel-stop` / `tunnel-restart` | 启动 / 停止 / 重启 Cloudflare Tunnel |
+| `tunnel-up` / `tunnel-down` | 同时启动 / 停止本机代理与 Cloudflare Tunnel |
+| `autostart-on` / `autostart-off` | 启用 / 停用开机自启（写入启动目录 `dsh-tunnel.vbs`） |
+
+### 安装、更新与授权
+
+| 命令 | 作用 |
+| --- | --- |
+| `cf-install [force]` | 安装 / 校验 cloudflared；`force` 强制重新下载 |
+| `cf-update` | 强制更新 cloudflared 并自动重启运行中的隧道 |
+| `cf-align` | 把运行中的隧道切换到本地已安装的 cloudflared 版本 |
+| `zn-install [force]` | 安装 / 校验 ZeroNews；`force` 强制重新下载 |
+| `install <cf\|zn> [force]` | 统一安装入口 |
+| `update-check` | 检查插件（npm）与 cloudflared（GitHub）最新版本 |
+| `plugin-update` | 通过 DSH 插件管理更新插件自身 |
+| `cf-login` / `zn-login` | 手动启动 `cloudflared tunnel login` / `zeronews login` |
+| `cf-import-token [token]` | 导入 Dashboard 托管隧道 Token（保存到 DSH 凭据库并自动生成配置） |
+
+### 域名、令牌与 DSH Web（兼容/诊断）
+
+| 命令 | 作用 |
+| --- | --- |
+| `domain-add <cf\|zn> <domain> <port> [type]` | 保存域名/端口映射；Cloudflare 会自动同步 `trustedHosts` 与 `publicUrl`；ZeroNews 同时创建映射 |
+| `domain-list` / `domain-delete <cf\|zn> <domain>` | 列出 / 删除域名映射 |
+| `dsh-trust-host <host> [host…]` | 把主机名加入 DSH 可信主机（`trustedHosts`） |
+| `dsh-public-url <https://domain>` | 设置 DSH 公网地址（`publicUrl`） |
+| `dsh-web-info` | 查看 / 刷新当前 DSH Web 端口和启动令牌 |
+| `token-add <cf\|zn> <name> <value> [clientId]` | 保存隧道令牌到 DSH 凭据库（界面已改为只读，仅保留命令兼容） |
+| `token-list` / `token-delete` / `token-apply` | 列出 / 删除 / 应用已保存隧道令牌 |
+| `web-token-add [code\|random] <minutes>` | 添加/生成 5 位限时短令牌（1–43200 分钟）；界面固定使用随机码 |
+| `web-token-list` | 列出短令牌（完整 5 位码）与到期时间 |
+| `web-token-delete <id>` / `web-token-toggle <id> [on\|off]` / `web-token-renew <id> [minutes]` | 删除 / 启用停用 / 续期短令牌 |
+
+## 文件与隐私
+
+插件只在本机写入少量状态文件和运行脚本：
+
+- `~/.dsh/dsh-web-info.json`：当前 DSH Web 端口和启动令牌，供本机代理读取。
+- `~/.dsh/dsh-web-short-tokens.json`：网页短令牌及有效期；`~/.dsh/dsh-web-short-secret`：短令牌 Cookie 签名密钥。
+- `~/.dsh/dsh-pairing-ips.json`：配对申请真实来源 IP 缓存（30 分钟过期）。
+- `~/.dsh/cloudflare-run/`：运行代理 `dsh-origin-proxy.mjs`、启动脚本 `start-dsh-tunnel.ps1`、代理日志；托管隧道模式下另有 `tunnel.token`（0600，供开机自启读取）。
+- `~/.cloudflared/config.yml`、`~/.cloudflared/<tunnel-id>.json`：Cloudflare 隧道配置与本机凭据（`setup` 自动生成或接管）；`cert.pem` 为 `cloudflared tunnel login` 授权。
+- `~/.dsh/zeronews-run/config.yml`：ZeroNews 客户端配置。
+- `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\dsh-tunnel.vbs`：开机自启脚本（启用自启时创建）。
+- 隧道 Token 保存在 DSH 凭据库中，不写入插件配置或 README；短令牌属于本机访问凭据，仅在控制台展示给已登录 owner，请勿公开分享。
+- 没有遥测；更新检测只读取 npm registry 与 GitHub API 的公开版本信息，配置生成与 ingress 对齐只访问你授权的 Cloudflare API。
+
+## 要求
+
+- Windows 10/11。
+- 已安装 DeepSeek Harness，并启用了该插件所在的 profile。
+- Cloudflare 或 ZeroNews 账号（按需）；Cloudflare 授权需要浏览器完成登录。
+- 安装命令行工具不需要管理员权限。
+
+## License
+
+按你的发布计划填写。
