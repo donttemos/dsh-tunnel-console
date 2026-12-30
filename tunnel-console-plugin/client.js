@@ -180,7 +180,11 @@ window.__ModuleLoader__.load({
     ,"svcRefresh": "Refresh"
     ,"svcHint": "Stopping the proxy or tunnel interrupts public access until started again. The proxy follows DSH's port automatically after a Host restart."
     ,"svcGenerate": "Generate runtime proxy config"
-    ,"svcGenerateHint": "Bootstraps the runtime: writes the proxy script/launcher and fills missing ~/.cloudflared config.yml / credentials (add a CF domain and authorize CF first)."
+    ,"svcImportToken": "Import tunnel token"
+    ,"svcImportTokenPrompt": "Paste the Cloudflare Dashboard-managed tunnel token. It will be saved to local DSH credentials; config.yml is generated and remote ingress is aligned to 127.0.0.1:63600."
+    ,"svcImportTokenPlaceholder": "粘贴 Cloudflare 托管隧道 Token（Dashboard → Networks → Tunnels → 安装连接器）"
+    ,"svcManagedToken": "Dashboard-managed (token)"
+    ,"svcGenerateHint": "Bootstraps the runtime: proxy script/launcher, ~/.cloudflared config.yml + credentials, adopts managed tunnels and aligns remote ingress to 127.0.0.1:63600, writes trustedHosts/publicUrl and enables autostart."
     ,"svcScriptMissing": "proxy script missing / outdated"
     ,"svcShortTokens": "Web access codes"
     ,"svcPublicUrl": "Public URL"
@@ -221,7 +225,11 @@ window.__ModuleLoader__.load({
     "svcRefresh": "刷新",
     "svcHint": "停止代理或隧道会中断公网访问，需重新开启；Host 重启后代理会自动跟随新的 DSH 端口。",
     "svcGenerate": "生成运行代理配置",
-    "svcGenerateHint": "补齐运行环境：生成运行代理脚本与启动配置，缺失时生成 ~/.cloudflared/config.yml 及隧道凭据（需先添加 CF 域名并完成 CF 授权）。",
+    "svcImportToken": "导入隧道 Token",
+    "svcImportTokenPrompt": "粘贴 Cloudflare 托管隧道 Token。将保存到本机 DSH 凭据，生成 config.yml，并把远端 ingress 对齐到固定代理端口 127.0.0.1:63600。",
+    "svcImportTokenPlaceholder": "粘贴 Cloudflare 托管隧道 Token（Dashboard → Networks → Tunnels → 安装连接器）",
+    "svcManagedToken": "Dashboard 托管（token）",
+    "svcGenerateHint": "补齐运行环境：生成代理脚本、cloudflared config.yml 与本机凭据，自动接管托管隧道并对齐远端 ingress 到 127.0.0.1:63600，写回 trustedHosts/publicUrl 并启用开机自启。",
     "svcScriptMissing": "代理脚本缺失或已过期",
     "svcShortTokens": "网页短令牌",
     "svcPublicUrl": "公网入口",
@@ -516,7 +524,7 @@ window.__ModuleLoader__.load({
       return h('span', { style: { ...styles.badge, ...(ok ? styles.badgeOk : styles.badgeOff) } }, children)
     }
 
-    function TunnelServicesCard({ status, busy, onAction, onGenerate, t }) {
+    function TunnelServicesCard({ status, busy, onAction, onGenerate, onImportToken, managedToken, onManagedTokenChange, t }) {
       const proxy = status?.proxy ?? {}
       const tunnel = status?.tunnel ?? {}
       const autostart = status?.autostart ?? {}
@@ -540,7 +548,7 @@ window.__ModuleLoader__.load({
           name: t('svcCloudflared'),
           state: tunnelLabel,
           ok: !!tunnel.running,
-          detail: `${t('svcHostname')}: ${tunnel.hostname || '—'}${tunnel.pid ? ` · PID ${tunnel.pid}` : ''}`,
+          detail: `${t('svcHostname')}: ${tunnel.hostname || '—'}${tunnel.pid ? ` · PID ${tunnel.pid}` : ''}${tunnel.managed ? ` · ${t('svcManagedToken')}` : ''}`,
           action: tunnel.running ? 'tunnel-stop' : 'tunnel-start',
           label: tunnel.running ? t('svcStop') : t('svcStart'),
         },
@@ -565,6 +573,17 @@ window.__ModuleLoader__.load({
             h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onAction('tunnel-up') }, t('svcStartAll')),
             h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onAction('tunnel-down') }, t('svcStopAll')),
           ),
+        ),
+        h('div', { style: { ...styles.row, marginTop: 10 } },
+          h('input', {
+            style: { ...styles.input, flex: '1 1 260px' },
+            type: 'password',
+            autoComplete: 'off',
+            placeholder: t('svcImportTokenPlaceholder'),
+            value: managedToken,
+            onChange: event => onManagedTokenChange(event.target.value),
+          }),
+          h('button', { style: styles.ghost, disabled: !!busy || !managedToken.trim(), onClick: () => void onImportToken() }, t('svcImportToken')),
         ),
         h('div', { style: styles.svcRows }, rows.map(row =>
           h('div', { key: row.key, style: styles.svcRow },
@@ -950,6 +969,7 @@ window.__ModuleLoader__.load({
       const [message, setMessage] = useState('')
       const [busy, setBusy] = useState('')
       const [showAdvanced, setShowAdvanced] = useState(false)
+      const [managedToken, setManagedToken] = useState('')
       const [tokenProvider, setTokenProvider] = useState('cf')
       const [tokenName, setTokenName] = useState('main')
       const [tokenValue, setTokenValue] = useState('')
@@ -1028,6 +1048,34 @@ window.__ModuleLoader__.load({
         }
       }, [ctx, sessionId, t, refresh])
 
+      const importTunnelToken = useCallback(async () => {
+        const token = managedToken.trim()
+        if (!token) return
+        setBusy('cf-import-token')
+        setMessage('')
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 60000)
+        try {
+          const response = await fetch('/__tunnel-console/action', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'cf-import-token', args: [token] }),
+            signal: controller.signal,
+          })
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          const result = await response.json()
+          if (result?.kind === 'error') throw new Error(result.text ?? t('operationFailed'))
+          setMessage(result?.text ?? t('done'))
+          setManagedToken('')
+        } catch (error) {
+          setMessage(t('errorPrefix') + (error?.message ?? String(error)))
+        } finally {
+          clearTimeout(timer)
+          setBusy('')
+          await refresh(true)
+        }
+      }, [managedToken, t, refresh])
+
       const afterChange = async action => {
         const text = await invoke(action)
         if (text) {
@@ -1059,7 +1107,7 @@ window.__ModuleLoader__.load({
           h('button', { style: styles.ghost, onClick: () => setShowAdvanced(value => !value) }, showAdvanced ? t('advancedHide') : t('advancedShow')),
         ),
 
-        h(TunnelServicesCard, { status, busy, onAction: runServiceAction, onGenerate: () => runServiceAction('proxy-generate'), t }),
+        h(TunnelServicesCard, { status, busy, onAction: runServiceAction, onGenerate: () => runServiceAction('proxy-generate'), onImportToken: importTunnelToken, managedToken, onManagedTokenChange: setManagedToken, t }),
         h(UpdateCard, {
           status,
           busy,

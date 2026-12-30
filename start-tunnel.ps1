@@ -18,13 +18,11 @@ function Test-ProxyPort {
 
 if (-not (Test-ProxyPort)) {
     $bundledNode = Join-Path $env:USERPROFILE '.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
-    $electronExe = 'E:\harness\DeepSeek Harness.exe'
     if (Test-Path -LiteralPath $bundledNode) {
         $nodeExe = $bundledNode
         Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
     } else {
-        $nodeExe = $electronExe
-        $env:ELECTRON_RUN_AS_NODE = '1'
+        $nodeExe = 'node'
     }
     Start-Process -FilePath $nodeExe -ArgumentList ('"' + $proxyScript + '"') -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $runDir 'proxy-out.log') `
@@ -36,7 +34,14 @@ if (-not (Test-ProxyPort)) {
 }
 
 $cfRunning = Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" |
-    Where-Object { $_.CommandLine -like ('*' + $cfConfig + '*') }
-if (-not $cfRunning -and (Test-Path -LiteralPath $cfConfig)) {
-    Start-Process -FilePath $cfExe -ArgumentList @('tunnel', '--config', $cfConfig, 'run') -WindowStyle Hidden
+    Where-Object { $_.CommandLine -like ('*' + $cfConfig + '*') -or $_.CommandLine -like '*--token*' }
+if (-not $cfRunning) {
+    $tokenFile = Join-Path $runDir 'tunnel.token'
+    $token = ''
+    if (Test-Path -LiteralPath $tokenFile) { $token = (Get-Content -LiteralPath $tokenFile -Raw).Trim() }
+    if ($token) {
+        Start-Process -FilePath $cfExe -ArgumentList @('tunnel', '--no-autoupdate', 'run', '--token', $token) -WindowStyle Hidden
+    } elseif (Test-Path -LiteralPath $cfConfig) {
+        Start-Process -FilePath $cfExe -ArgumentList @('tunnel', '--config', $cfConfig, 'run') -WindowStyle Hidden
+    }
 }
