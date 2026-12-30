@@ -8,7 +8,7 @@
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-**当前版本：1.2.8**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+**当前版本：1.2.9**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
 
 ## 新用户：一键配置
 
@@ -83,6 +83,12 @@ pnpm add dsh-tunnel-console
 
 ## 主要功能
 
+- **隧道健康与协议（v1.2.9）**：
+  - 低频检测活跃边缘连接（读取 Cloudflare 隧道详情的 `connections`、节点 colo 与状态，并排除 `is_pending_reconnect` 的连接）。
+  - **协议检测与切换**：识别当前实际传输协议（读取 cloudflared 日志的 `Registered tunnel connection` 协议字段），可一键切换 `HTTP/2`（默认优先）/ `QUIC` / `自动`；切换会写入本地 `config.yml` 的 `protocol:`（保留 `logfile`、`ingress` 等其它配置）并通过 `TUNNEL_TRANSPORT_PROTOCOL` 环境变量对 token 模式隧道同样生效，随后重启隧道。
+  - `renderCloudflareConfig()` 新生成的 `config.yml` 默认带 `protocol: http2`。
+  - **自愈与告警**：进程退出或持续无活跃连接会触发面板告警（可「知道了」确认）；开启自愈时，连续 2 次异常后自动重启隧道；若多次重启仍无活跃连接，自动在 `http2` / `quic` 之间回退协议（30 分钟内最多回退一次）。重启后有 **60 秒宽限期**，等待 precheck 与边缘注册完成，避免“边连边重启”的循环。
+  - **性能保护**：健康状态下默认 **5 分钟**检测一次；普通界面刷新和 `status` 调用只读取缓存快照，**绝不触发健康检查 API**；只有异常确认/恢复期间才按 30 秒重试，且首次检测在插件加载 20 秒后才开始（定时器 `unref` 不阻塞退出，插件卸载自动清理）。启动脚本开机自启同样使用选定协议。
 - **一键配置向导**：状态接口返回 `setup: { pending, provider, domain, step, message, error, url }`，前端自动轮询并显示进度、成功地址或可操作错误（如授权超时、域名不在授权 zone、DNS 冲突）。
 - **内网穿透服务开关**：集中查看并控制本机反向代理、Cloudflare Tunnel 与开机自启；运行脚本内置于 npm 包并自动生成到 `~/.dsh/cloudflare-run`。
 - **动态端口跟随**：自动把当前 DSH Web 端口和启动令牌写入 `~/.dsh/dsh-web-info.json`；代理通过事件驱动（监听文件变化 + 本机推送）即时跟随 DSH 重启后的新端口，不再定时轮询。
@@ -111,6 +117,10 @@ pnpm add dsh-tunnel-console
 | `tunnel-start` / `tunnel-stop` / `tunnel-restart` | 启动 / 停止 / 重启 Cloudflare Tunnel |
 | `tunnel-up` / `tunnel-down` | 同时启动 / 停止本机代理与 Cloudflare Tunnel |
 | `autostart-on` / `autostart-off` | 启用 / 停用开机自启（写入启动目录 `dsh-tunnel.vbs`） |
+| `tunnel-health-check` | 立即检测一次隧道活跃连接与当前协议（按需手动触发） |
+| `protocol-switch <http2\|quic\|auto>` | 切换传输协议并重启隧道（更新 `config.yml` 与运行环境） |
+| `autoheal-on` / `autoheal-off` | 开启 / 关闭隧道自动重启与协议回退 |
+| `alert-clear` | 将当前隧道告警标记为已读 |
 
 ### 安装、更新与授权
 

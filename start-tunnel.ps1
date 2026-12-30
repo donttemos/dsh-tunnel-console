@@ -1,9 +1,10 @@
-# Start the dynamic DSH origin proxy and Cloudflare Tunnel (idempotent).
 $ErrorActionPreference = 'SilentlyContinue'
-$root = $PSScriptRoot
-$proxyScript = Join-Path $root 'dsh-origin-proxy.mjs'
-$listenPort = 63600
 $runDir = Join-Path $env:USERPROFILE '.dsh\cloudflare-run'
+$proxyScript = Join-Path $runDir 'dsh-origin-proxy.mjs'
+$tokenFile = Join-Path $runDir 'tunnel.token'
+$protocolFile = Join-Path $runDir 'tunnel-protocol.txt'
+$bundledNode = Join-Path $env:USERPROFILE '.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
+$listenPort = 63600
 $cfExe = Join-Path $env:USERPROFILE '.cloudflared\cloudflared.exe'
 if (-not (Test-Path -LiteralPath $cfExe)) { $cfExe = 'C:\Program Files\cloudflared\cloudflared.exe' }
 if (-not (Test-Path -LiteralPath $cfExe)) { $cfExe = 'C:\Program Files (x86)\cloudflared\cloudflared.exe' }
@@ -11,13 +12,25 @@ if (-not (Test-Path -LiteralPath $cfExe)) { $cfExe = 'cloudflared' }
 $cfConfig = Join-Path $env:USERPROFILE '.cloudflared\config.yml'
 New-Item -ItemType Directory -Path $runDir -Force | Out-Null
 
+$protocol = 'http2'
+if (Test-Path -LiteralPath $protocolFile) {
+    $saved = (Get-Content -LiteralPath $protocolFile -Raw).Trim().ToLowerInvariant()
+    if ($saved -in @('http2','quic','auto')) { $protocol = $saved }
+} elseif (Test-Path -LiteralPath $cfConfig) {
+    $line = Get-Content -LiteralPath $cfConfig | Where-Object { $_ -match '^\s*protocol\s*:' } | Select-Object -First 1
+    if ($line) {
+        $fromCfg = ($line -replace '^\s*protocol\s*:\s*','').Trim().Trim('"').Trim("'").ToLowerInvariant()
+        if ($fromCfg -in @('http2','quic','auto')) { $protocol = $fromCfg }
+    }
+}
+$env:TUNNEL_TRANSPORT_PROTOCOL = $protocol
+
 function Test-ProxyPort {
     return [bool](Get-NetTCPConnection -State Listen -LocalPort $listenPort -ErrorAction SilentlyContinue |
         Where-Object { $_.LocalAddress -eq '127.0.0.1' })
 }
 
 if (-not (Test-ProxyPort)) {
-    $bundledNode = Join-Path $env:USERPROFILE '.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
     if (Test-Path -LiteralPath $bundledNode) {
         $nodeExe = $bundledNode
         Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
@@ -27,7 +40,6 @@ if (-not (Test-ProxyPort)) {
     Start-Process -FilePath $nodeExe -ArgumentList ('"' + $proxyScript + '"') -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $runDir 'proxy-out.log') `
         -RedirectStandardError (Join-Path $runDir 'proxy-err.log')
-    Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
     for ($i = 0; $i -lt 30 -and -not (Test-ProxyPort); $i++) {
         Start-Sleep -Milliseconds 500
     }
@@ -36,7 +48,6 @@ if (-not (Test-ProxyPort)) {
 $cfRunning = Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" |
     Where-Object { $_.CommandLine -like ('*' + $cfConfig + '*') -or $_.CommandLine -like '*--token*' }
 if (-not $cfRunning) {
-    $tokenFile = Join-Path $runDir 'tunnel.token'
     $token = ''
     if (Test-Path -LiteralPath $tokenFile) { $token = (Get-Content -LiteralPath $tokenFile -Raw).Trim() }
     if ($token) {

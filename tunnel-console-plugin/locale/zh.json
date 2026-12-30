@@ -14,7 +14,6 @@
     "noSessionCmd": "未找到当前会话，无法执行命令",
     "unknown": "未知",
     "unknownDevice": "未知设备",
-
     "remoteTitle": "远程登录长令牌",
     "remoteSub": "读取 owner 登录链接，其中包含 Host 启动令牌；Host 重启前可重复使用。",
     "remoteNoService": "当前页面无法访问远程连接服务，请确认已登录 owner 且该地址为可信主机。",
@@ -27,7 +26,6 @@
     "remoteCannotRead": "无法读取长令牌链接。",
     "remoteLoading": "正在读取长令牌链接…",
     "remoteHint": "只有 owner 且访问地址通过可信 Host 检查时，远程连接服务才会提供该链接。",
-
     "pairTitle": "配对申请",
     "pairSub": "查看等待 owner 批准的浏览器配对申请，并核对配对码后决定。",
     "pairNoService": "当前页面无法访问配对申请服务，请确认已登录 owner。",
@@ -45,7 +43,6 @@
     "pairCannotRead": "无法读取配对申请。",
     "pairEmpty": "暂无待批准的配对申请。",
     "pairHint": "批准会授予对方完整 owner 访问权限，请务必核对申请者屏幕上显示的配对码。",
-
     "deviceTitle": "设备管理",
     "deviceSub": "查看已登录设备，并让其他设备退出登录。",
     "deviceRefresh": "刷新设备",
@@ -77,7 +74,6 @@
     "deviceLogout": "退出登录",
     "deviceEmpty": "暂无已登录设备。",
     "deviceHint": "退出登录会撤销该设备的访问凭据；正在配对的设备需先完成授权。",
-
     "statusTitle": "运行状态",
     "cfInstalled": "CF 已安装",
     "cfNotInstalled": "CF 未安装",
@@ -93,7 +89,6 @@
     "statusCertPath": "证书路径",
     "statusZnClient": "ZeroNews 客户端",
     "statusZnState": "ZeroNews 状态",
-
     "svcTitle": "内网穿透服务开关",
     "svcSub": "查看本机反向代理、Cloudflare Tunnel 和开机自启状态，并可手动启动 / 停止。",
     "svcProxy": "本机反向代理（63600）",
@@ -129,7 +124,6 @@
     "svcShortTokens": "网页短令牌",
     "svcPublicUrl": "公网入口",
     "svcNone": "无",
-
     "installTitle": "安装客户端",
     "installCf": "安装 / 更新 CF",
     "installZn": "安装 / 更新 ZeroNews",
@@ -163,7 +157,6 @@
     "authCf": "CF 授权",
     "authZn": "ZeroNews 授权",
     "authHint": "授权会在浏览器打开控制台；完成后点“刷新”。",
-
     "shortTitle": "网页短令牌",
     "shortSub": "可选的限时访问方式：5 位短令牌与长令牌等效（有效期 1–43200 分钟）。长令牌链接、设备配对授权、已登录的 DSH 会话都能直接进入，无需输入短令牌。",
     "shortCode": "5 位令牌码",
@@ -185,7 +178,6 @@
     "shortDelete": "删除",
     "shortEmpty": "暂无网页短令牌。它只是可选登录方式之一，长令牌链接与设备配对无需短令牌即可使用；添加后，匿名访客打开首页可输入短令牌。",
     "shortHint": "短令牌是可选方式之一，仅在存在有效短令牌时对匿名访问发起验证；已通过长令牌、设备配对或 DSH 会话登录的浏览器不会被要求输入。到期、停用或删除后不能用于新登录，已有 DSH 会话照常使用。",
-
     "tokenTitle": "令牌管理",
     "tokenSub": "只读展示已保存的令牌（仅显示前后四位）。",
     "tokenPlatform": "平台",
@@ -198,7 +190,6 @@
     "tokenApply": "应用",
     "tokenDelete": "删除",
     "tokenEmpty": "暂无令牌。授权后也可手动粘贴隧道令牌。",
-
     "domainTitle": "域名 / 端口映射",
     "domainName": "域名",
     "domainPort": "本地端口",
@@ -206,7 +197,35 @@
     "domainAdd": "添加映射",
     "domainDelete": "删除",
     "domainEmpty": "暂无域名映射。",
-
-    "noMainSession": "当前页面没有可识别的主会话；请打开一个对话后重试。"
+    "noMainSession": "当前页面没有可识别的主会话；请打开一个对话后重试。",
+    "hlTitle": "隧道健康与协议",
+    "hlSub": "低频检测活跃边缘连接，支持协议切换、自愈与异常告警。",
+    "hlHealthy": "运行健康",
+    "hlDown": "连接断开",
+    "hlDegraded": "状态异常",
+    "hlUnconfigured": "未配置隧道",
+    "hlUnknown": "未知 / 待检测",
+    "hlAutoHeal": "自愈",
+    "hlOn": "开",
+    "hlOff": "关",
+    "hlAlert": "隧道告警",
+    "hlAck": "知道了",
+    "hlConnections": "活跃连接",
+    "hlProtocolNow": "当前协议",
+    "hlActual": "实测",
+    "hlPreferred": "优先协议",
+    "hlSwitchLabel": "协议切换：",
+    "hlProtoAuto": "自动",
+    "hlCheckNow": "立即检测",
+    "hlEnableHeal": "开启自愈",
+    "hlDisableHeal": "关闭自愈",
+    "hlDetail": "详情",
+    "hlLess": "收起",
+    "hlLastCheck": "最近检测",
+    "hlCadence": "健康时每 {min} 分钟检测一次；普通刷新只读缓存快照，不触发检测",
+    "hlApiNote": "说明",
+    "hlProcess": "隧道进程",
+    "hlRestarts": "自愈重启次数",
+    "hlRecovering": "重连中"
   }
 }

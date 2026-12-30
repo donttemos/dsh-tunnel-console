@@ -110,6 +110,35 @@ window.__ModuleLoader__.load({
     "updateSyncRunning": "Switch running CF",
     "advancedShow": "Advanced / Diagnostics",
     "advancedHide": "Hide diagnostics",
+    "hlTitle": "Tunnel health & protocol",
+    "hlSub": "Low-frequency active connection checks, protocol switching, self-healing and alerts.",
+    "hlHealthy": "Healthy",
+    "hlRecovering": "Connecting…",
+    "hlDown": "Disconnected",
+    "hlDegraded": "Degraded",
+    "hlUnconfigured": "Not configured",
+    "hlUnknown": "Unknown / unchecked",
+    "hlAutoHeal": "Self-heal",
+    "hlOn": "on",
+    "hlOff": "off",
+    "hlAlert": "Tunnel alert",
+    "hlAck": "Acknowledge",
+    "hlConnections": "Active connections",
+    "hlProtocolNow": "Running protocol",
+    "hlActual": "actual",
+    "hlPreferred": "Preferred",
+    "hlSwitchLabel": "Protocol:",
+    "hlProtoAuto": "Auto",
+    "hlCheckNow": "Check now",
+    "hlEnableHeal": "Enable self-heal",
+    "hlDisableHeal": "Disable self-heal",
+    "hlDetail": "Details",
+    "hlLess": "Less",
+    "hlLastCheck": "Last checked",
+    "hlCadence": "Checked every {min} min when healthy; cached snapshot only during normal refresh",
+    "hlApiNote": "Note",
+    "hlProcess": "Process",
+    "hlRestarts": "Self-heal restarts",
     "setupTitle": "One-click setup",
     "setupSub": "Choose a provider, enter your public domain, and finish authorization in the browser. The proxy, tunnel, DNS/ingress, DSH trusted host and autostart are configured automatically.",
     "setupPlatform": "Provider",
@@ -342,6 +371,35 @@ window.__ModuleLoader__.load({
     "updateSyncRunning": "切换运行版本",
     "advancedShow": "高级 / 诊断",
     "advancedHide": "收起高级",
+    "hlTitle": "隧道健康与协议",
+    "hlSub": "低频检测活跃边缘连接，支持协议切换、自愈与异常告警。",
+    "hlHealthy": "运行健康",
+    "hlRecovering": "重连中",
+    "hlDown": "连接断开",
+    "hlDegraded": "状态异常",
+    "hlUnconfigured": "未配置隧道",
+    "hlUnknown": "未知 / 待检测",
+    "hlAutoHeal": "自愈",
+    "hlOn": "开",
+    "hlOff": "关",
+    "hlAlert": "隧道告警",
+    "hlAck": "知道了",
+    "hlConnections": "活跃连接",
+    "hlProtocolNow": "当前协议",
+    "hlActual": "实测",
+    "hlPreferred": "优先协议",
+    "hlSwitchLabel": "协议切换：",
+    "hlProtoAuto": "自动",
+    "hlCheckNow": "立即检测",
+    "hlEnableHeal": "开启自愈",
+    "hlDisableHeal": "关闭自愈",
+    "hlDetail": "详情",
+    "hlLess": "收起",
+    "hlLastCheck": "最近检测",
+    "hlCadence": "健康时每 {min} 分钟检测一次；普通刷新只读缓存快照，不触发检测",
+    "hlApiNote": "说明",
+    "hlProcess": "隧道进程",
+    "hlRestarts": "自愈重启次数",
     "setupTitle": "一键配置",
     "setupSub": "选择平台并填写公网域名，在浏览器完成授权后自动配置本机代理、隧道、DNS/ingress、DSH 信任域与开机自启。",
     "setupPlatform": "平台",
@@ -471,7 +529,8 @@ window.__ModuleLoader__.load({
       const direct = async () => {
         const controller = new AbortController()
         const timeoutMs = name === 'cf-update' || name === 'cf-install force' ? 120000
-          : name === 'plugin-update' ? 60000 : name === 'proxy-generate' ? 60000 : 12000
+          : name === 'plugin-update' || name === 'proxy-generate' ? 60000
+            : name === 'protocol-switch' || name === 'tunnel-health-check' ? 30000 : 12000
         const timer = setTimeout(() => controller.abort(), timeoutMs)
         try {
           const response = await fetch('/__tunnel-console/action', {
@@ -667,6 +726,99 @@ window.__ModuleLoader__.load({
             h('span', { style: styles.statusVal }, webTokens.length ? `${webTokens.length}` : t('svcNone')),
           ),
         ),
+      )
+    }
+
+    function TunnelHealthCard({ status, busy, onAction, onSwitchProtocol, t }) {
+      const health = status?.health ?? null
+      const [showDetail, setShowDetail] = useState(false)
+      if (!health) return null
+      const stateKey = health.state || 'unknown'
+      const stateText = stateKey === 'healthy' ? t('hlHealthy')
+        : stateKey === 'down' ? t('hlDown')
+          : stateKey === 'degraded' ? t('hlDegraded')
+            : stateKey === 'recovering' ? t('hlRecovering')
+              : stateKey === 'unconfigured' ? t('hlUnconfigured') : t('hlUnknown')
+      const stateOk = stateKey === 'healthy'
+      const protocol = health.protocol ?? {}
+      const preferred = protocol.preferred || 'http2'
+      const effective = protocol.effective || preferred
+      const protocolLabel = p => p === 'http2' ? 'HTTP/2' : p === 'quic' ? 'QUIC' : t('hlProtoAuto')
+      const alert = health.alert
+      const fmtTime = ts => ts ? new Date(ts).toLocaleTimeString() : '—'
+      const protos = [
+        { id: 'http2', label: 'HTTP/2' },
+        { id: 'quic', label: 'QUIC' },
+        { id: 'auto', label: t('hlProtoAuto') },
+      ]
+      return h('div', { style: styles.card },
+        h('div', { style: styles.cardHead },
+          h('div', null,
+            h('h3', { style: styles.title }, t('hlTitle')),
+            h('p', { style: styles.sub }, t('hlSub')),
+          ),
+          h('div', { style: styles.row },
+            h(Badge, { ok: stateOk }, stateText),
+            h(Badge, { ok: Boolean(health.autoHeal) }, `${t('hlAutoHeal')}: ${health.autoHeal ? t('hlOn') : t('hlOff')}`),
+          ),
+        ),
+        alert?.active ? h('div', {
+          style: {
+            ...styles.toast, marginBottom: 10,
+            ...(alert.level === 'critical'
+              ? { borderColor: 'var(--dsw-alias-state-error-primary, #f85149)', background: 'rgba(248,81,73,.1)', color: 'var(--dsw-alias-state-error-primary, #f85149)' }
+              : {}),
+          },
+        },
+          h('div', { style: styles.row },
+            h('span', { style: { flex: 1, fontSize: 12 } }, `⚠ ${alert.message || t('hlAlert')}`),
+            h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onAction('alert-clear') }, t('hlAck')),
+          ),
+        ) : null,
+        h('div', { style: styles.statusGrid },
+          h('div', { style: styles.statusRow },
+            h('span', { style: styles.statusKey }, t('hlConnections')),
+            h('span', { style: styles.statusVal },
+              health.activeConnections === null || health.activeConnections === undefined
+                ? '—'
+                : `${health.activeConnections}${health.colos?.length ? ` (${health.colos.join(', ')})` : ''}`),
+          ),
+          h('div', { style: styles.statusRow },
+            h('span', { style: styles.statusKey }, t('hlProtocolNow')),
+            h('span', { style: styles.statusVal, ...styles.mono },
+              `${protocolLabel(effective)}${protocol.observed && protocol.observed !== preferred ? ` (${t('hlActual')})` : ''}`),
+          ),
+          h('div', { style: styles.statusRow },
+            h('span', { style: styles.statusKey }, t('hlPreferred')),
+            h('span', { style: styles.statusVal }, protocolLabel(preferred)),
+          ),
+        ),
+        h('div', { style: { ...styles.row, marginTop: 10 } },
+          h('span', { style: styles.label }, t('hlSwitchLabel')),
+          ...protos.map(item => h('button', {
+            key: item.id,
+            style: item.id === preferred ? styles.button : styles.ghost,
+            disabled: !!busy,
+            onClick: () => { if (item.id !== preferred) void onSwitchProtocol(item.id) },
+          }, item.label)),
+          h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onAction('tunnel-health-check') }, t('hlCheckNow')),
+          h('button', {
+            style: styles.ghost, disabled: !!busy,
+            onClick: () => void onAction(health.autoHeal ? 'autoheal-off' : 'autoheal-on'),
+          }, health.autoHeal ? t('hlDisableHeal') : t('hlEnableHeal')),
+          h('button', { style: styles.ghost, onClick: () => setShowDetail(v => !v) }, showDetail ? t('hlLess') : t('hlDetail')),
+        ),
+        h('div', { style: styles.hint }, `${t('hlLastCheck')}: ${fmtTime(health.checkedAt)} · ${health.intervalMs ? t('hlCadence', { min: Math.round(health.intervalMs / 60000) }) : ''}`),
+        showDetail ? h('div', { style: { ...styles.text, marginTop: 6, opacity: .75 } },
+          health.apiError ? h('div', { style: { marginBottom: 4 } }, `${t('hlApiNote')}: ${health.apiError}`) : null,
+          health.processRunning ? h('div', null, `${t('hlProcess')}: ${t('svcRunning')}`) : h('div', null, `${t('hlProcess')}: ${t('svcStopped')}`),
+          health.restarts ? h('div', null, `${t('hlRestarts')}: ${health.restarts}`) : null,
+          Array.isArray(health.events) && health.events.length
+            ? h('div', { style: { marginTop: 6 } },
+              ...health.events.slice().reverse().map((ev, i) => h('div', { key: `${ev.time}-${i}`, style: styles.mono }, `${new Date(ev.time).toLocaleString()} · ${ev.message}`)),
+            )
+            : null,
+        ) : null,
       )
     }
 
@@ -1103,7 +1255,7 @@ window.__ModuleLoader__.load({
         setMessage('')
         try {
           const text = await call(ctx, sessionId, action, t)
-          setMessage(action === 'proxy-generate' && text ? text : t('done'))
+          setMessage(text && !String(text).trim().startsWith('{') ? text : t('done'))
         } catch (error) {
           setMessage(t('errorPrefix') + (error?.message ?? String(error)))
         } finally {
@@ -1154,6 +1306,13 @@ window.__ModuleLoader__.load({
           onProviderChange: setSetupProvider, onDomainChange: setSetupDomain, onStart: startSetup, t,
         }),
         h(TunnelServicesCard, { status, busy, onAction: runServiceAction, t }),
+        h(TunnelHealthCard, {
+          status,
+          busy,
+          onAction: runServiceAction,
+          onSwitchProtocol: p => runServiceAction(`protocol-switch ${p}`),
+          t,
+        }),
         h(UpdateCard, {
           status,
           busy,

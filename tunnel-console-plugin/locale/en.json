@@ -14,7 +14,6 @@
     "noSessionCmd": "No active session found; cannot run the command",
     "unknown": "Unknown",
     "unknownDevice": "Unknown device",
-
     "remoteTitle": "Remote login long token",
     "remoteSub": "Reads the owner login link containing the Host launch token; reusable until the Host restarts.",
     "remoteNoService": "Remote connection service is unavailable on this page. Make sure you are signed in as owner and this address is a trusted host.",
@@ -27,7 +26,6 @@
     "remoteCannotRead": "Could not read the long-token link.",
     "remoteLoading": "Reading the long-token link…",
     "remoteHint": "The link is provided only to an owner on a trusted host address.",
-
     "pairTitle": "Pairing requests",
     "pairSub": "Review browser pairing requests awaiting owner approval and check the pairing code before deciding.",
     "pairNoService": "Pairing service is unavailable on this page. Make sure you are signed in as owner.",
@@ -45,7 +43,6 @@
     "pairCannotRead": "Could not read pairing requests.",
     "pairEmpty": "No pending pairing requests.",
     "pairHint": "Approving grants full owner access. Always check the pairing code shown on the requester's screen.",
-
     "deviceTitle": "Device management",
     "deviceSub": "View signed-in devices and sign out other devices.",
     "deviceRefresh": "Refresh devices",
@@ -77,7 +74,6 @@
     "deviceLogout": "Sign out",
     "deviceEmpty": "No signed-in devices.",
     "deviceHint": "Signing out revokes that device's access credentials. Pending devices must finish authorization first.",
-
     "statusTitle": "Runtime status",
     "cfInstalled": "CF installed",
     "cfNotInstalled": "CF not installed",
@@ -93,7 +89,6 @@
     "statusCertPath": "Certificate path",
     "statusZnClient": "ZeroNews client",
     "statusZnState": "ZeroNews status",
-
     "svcTitle": "Tunnel services",
     "svcSub": "Status and manual switches for the local proxy, Cloudflare Tunnel and logon autostart.",
     "svcProxy": "Origin proxy (63600)",
@@ -129,7 +124,6 @@
     "svcShortTokens": "Web access codes",
     "svcPublicUrl": "Public URL",
     "svcNone": "None",
-
     "installTitle": "Install clients",
     "installCf": "Install / update CF",
     "installZn": "Install / update ZeroNews",
@@ -163,7 +157,6 @@
     "authCf": "CF authorization",
     "authZn": "ZeroNews authorization",
     "authHint": "Authorization opens the provider console in your browser; click Refresh when done.",
-
     "shortTitle": "Web short tokens",
     "shortSub": "Optional time-limited access method: a 5-digit short token works like the long token (lifetime 1–43200 minutes). Long-token links, device pairing, and existing DSH sessions do not need a short token.",
     "shortCode": "5-digit code",
@@ -185,7 +178,6 @@
     "shortDelete": "Delete",
     "shortEmpty": "No web short token yet. It is one optional login method; long-token links and device pairing work without it. Once added, anonymous visitors opening the home page can enter the short token.",
     "shortHint": "Short tokens are optional. The gate only challenges anonymous visitors when a short token is active; browsers already signed in through a long token, device pairing, or DSH session are never asked for one. Expired, disabled, or deleted tokens cannot be used for new logins; existing DSH sessions keep working.",
-
     "tokenTitle": "Token management",
     "tokenSub": "Read-only list of saved tokens (masked).",
     "tokenPlatform": "Platform",
@@ -198,7 +190,6 @@
     "tokenApply": "Apply",
     "tokenDelete": "Delete",
     "tokenEmpty": "No tokens. You can also paste a tunnel token after authorizing.",
-
     "domainTitle": "Domain / port mappings",
     "domainName": "Domain",
     "domainPort": "Local port",
@@ -206,7 +197,35 @@
     "domainAdd": "Add mapping",
     "domainDelete": "Delete",
     "domainEmpty": "No domain mappings.",
-
-    "noMainSession": "No recognizable main session on this page; open a conversation and try again."
+    "noMainSession": "No recognizable main session on this page; open a conversation and try again.",
+    "hlTitle": "Tunnel health & protocol",
+    "hlSub": "Low-frequency active connection checks, protocol switching, self-healing and alerts.",
+    "hlHealthy": "Healthy",
+    "hlDown": "Disconnected",
+    "hlDegraded": "Degraded",
+    "hlUnconfigured": "Not configured",
+    "hlUnknown": "Unknown / unchecked",
+    "hlAutoHeal": "Self-heal",
+    "hlOn": "on",
+    "hlOff": "off",
+    "hlAlert": "Tunnel alert",
+    "hlAck": "Acknowledge",
+    "hlConnections": "Active connections",
+    "hlProtocolNow": "Running protocol",
+    "hlActual": "actual",
+    "hlPreferred": "Preferred",
+    "hlSwitchLabel": "Protocol:",
+    "hlProtoAuto": "Auto",
+    "hlCheckNow": "Check now",
+    "hlEnableHeal": "Enable self-heal",
+    "hlDisableHeal": "Disable self-heal",
+    "hlDetail": "Details",
+    "hlLess": "Less",
+    "hlLastCheck": "Last checked",
+    "hlCadence": "Checked every {min} min when healthy; cached snapshot only during normal refresh",
+    "hlApiNote": "Note",
+    "hlProcess": "Process",
+    "hlRestarts": "Self-heal restarts",
+    "hlRecovering": "Connecting…"
   }
 }
