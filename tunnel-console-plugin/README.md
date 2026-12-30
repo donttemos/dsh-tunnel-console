@@ -163,4 +163,4 @@ The plugin writes only a few local state files and runtime scripts:
 
 ## License
 
-Fill in according to your release plan. 中文说明见 [README.zh.md](./README.zh.md)。
+MIT License © 2026 donttemos. See [LICENSE](./LICENSE) for the full license text. 中文说明见 [README.zh.md](./README.zh.md)。
