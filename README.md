@@ -2,7 +2,7 @@
 
 > 在 DeepSeek Harness（DSH）里集中管理内网穿透、运行服务、更新检测、访问令牌、域名映射、网页短令牌、远程登录、配对审批和登录设备的插件。
 
-![DSH Tunnel Console](./icon.png)
+![DSH Tunnel Console](https://github.com/donttemos/dsh-tunnel-console/blob/main/tunnel-console-plugin/icon.png)
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews（腾讯）的安装、授权与隧道管理，以及 DSH Web 访问所需的辅助能力，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。无需公网 IP，也无需每次手动记端口和令牌。
 
