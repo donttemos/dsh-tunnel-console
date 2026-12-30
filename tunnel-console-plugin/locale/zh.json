@@ -118,7 +118,7 @@
     "svcRefresh": "刷新",
     "svcHint": "停止代理或隧道会中断公网访问，需重新开启；Host 重启后代理会自动跟随新的 DSH 端口。",
     "svcGenerate": "生成运行代理配置",
-    "svcGenerateHint": "重新生成运行代理脚本与启动配置到 ~/.dsh/cloudflare-run。",
+    "svcGenerateHint": "补齐运行环境：生成运行代理脚本与启动配置，缺失时生成 ~/.cloudflared/config.yml 及隧道凭据（需先添加 CF 域名并完成 CF 授权）。",
     "svcScriptMissing": "代理脚本缺失或已过期",
     "svcShortTokens": "网页短令牌",
     "svcPublicUrl": "公网入口",

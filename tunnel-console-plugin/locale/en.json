@@ -118,7 +118,7 @@
     "svcRefresh": "Refresh",
     "svcHint": "Stopping the proxy or tunnel interrupts public access until started again. The proxy follows DSH's port automatically after a Host restart.",
     "svcGenerate": "Generate runtime proxy config",
-    "svcGenerateHint": "Writes the runtime reverse-proxy script and launcher into ~/.dsh/cloudflare-run.",
+    "svcGenerateHint": "Bootstraps the runtime: writes the proxy script/launcher and fills missing ~/.cloudflared config.yml / credentials (add a CF domain and authorize CF first).",
     "svcScriptMissing": "proxy script missing / outdated",
     "svcShortTokens": "Web access codes",
     "svcPublicUrl": "Public URL",

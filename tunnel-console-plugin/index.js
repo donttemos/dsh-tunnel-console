@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { spawn, spawnSync } from 'node:child_process'
-import { randomInt } from 'node:crypto'
-import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { randomBytes, randomInt } from 'node:crypto'
+import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { arch, homedir, platform } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -127,8 +127,12 @@ function readYamlScalars(file) {
   }
 }
 
+const CF_DIR = join(homedir(), '.cloudflared')
+const CF_CONFIG_PATH = join(CF_DIR, 'config.yml')
+const CF_API_BASE = 'https://api.cloudflare.com/client/v4'
+
 function readCloudflareConfig() {
-  const file = join(homedir(), '.cloudflared', 'config.yml')
+  const file = CF_CONFIG_PATH
   const scalars = readYamlScalars(file)
   const domains = []
   try {
@@ -139,7 +143,84 @@ function readCloudflareConfig() {
       if (host) domains.push(host[1])
     }
   } catch {}
-  return { file, tunnel: scalars.tunnel ?? '', domains }
+  const credentialsFile = scalars['credentials-file'] ?? (scalars.tunnel ? join(CF_DIR, `${scalars.tunnel}.json`) : '')
+  return {
+    file,
+    tunnel: scalars.tunnel ?? '',
+    domains,
+    credentialsFile,
+    configExists: existsSync(file),
+    credentialsExists: Boolean(credentialsFile) && existsSync(credentialsFile),
+  }
+}
+
+// cloudflared tunnel login writes cert.pem; its ARGO TUNNEL TOKEN block carries
+// a short-lived scoped API token and the chosen zone. Used only locally, never returned.
+function readCertAuthorization() {
+  try {
+    const raw = readFileSync(join(CF_DIR, 'cert.pem'), 'utf8')
+    const match = /-----BEGIN ARGO TUNNEL TOKEN-----\s*([\s\S]*?)\s*-----END ARGO TUNNEL TOKEN-----/.exec(raw)
+    if (!match) return null
+    const parsed = JSON.parse(Buffer.from(match[1].replace(/\s+/g, ''), 'base64').toString('utf8'))
+    return parsed?.apiToken && parsed?.zoneID ? { apiToken: String(parsed.apiToken), zoneID: String(parsed.zoneID) } : null
+  } catch {
+    return null
+  }
+}
+
+function listLocalCfCredentials() {
+  const found = []
+  try {
+    for (const name of readdirSync(CF_DIR)) {
+      if (!name.toLowerCase().endsWith('.json')) continue
+      const file = join(CF_DIR, name)
+      try {
+        if (statSync(file).size > 100000) continue
+        const parsed = JSON.parse(readFileSync(file, 'utf8'))
+        if (typeof parsed?.TunnelID === 'string' && parsed.TunnelID && typeof parsed?.TunnelSecret === 'string' && parsed.TunnelSecret) {
+          found.push({ file, TunnelID: parsed.TunnelID, AccountTag: parsed.AccountTag ?? '' })
+        }
+      } catch {}
+    }
+  } catch {}
+  return found
+}
+
+async function cfApi(token, method, path, body) {
+  let response
+  try {
+    response = await fetch(`${CF_API_BASE}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(12000),
+    })
+  } catch (error) {
+    throw new Error(`Cloudflare API 请求失败：${error?.message ?? String(error)}`)
+  }
+  const payload = await response.json().catch(() => null)
+  if (!response.ok || payload?.success === false) {
+    const detail = Array.isArray(payload?.errors)
+      ? payload.errors.map(item => item?.message ?? JSON.stringify(item)).join('；')
+      : `HTTP ${response.status}`
+    throw new Error(`Cloudflare API 失败（${method} ${path.split('?')[0]}）：${detail}`)
+  }
+  return payload
+}
+
+function renderCloudflareConfig(tunnelId, credentialsFile, hostname) {
+  return [
+    `tunnel: ${tunnelId}`,
+    `credentials-file: ${credentialsFile}`,
+    'ingress:',
+    `  - hostname: ${hostname}`,
+    '    service: http://127.0.0.1:63600',
+    '  - service: http_status:404',
+    '',
+  ].join('\n')
 }
 
 function readZeroNewsConfig() {
@@ -1074,10 +1155,158 @@ export function apply(ctx, config) {
     })
   }
 
+  // Fresh-machine bootstrap: make sure ~/.cloudflared has a usable config.yml
+  // and a tunnel credentials JSON. Reuses anything already present; never
+  // overwrites a complete configuration and never deletes existing tunnels/DNS.
+  const ensureCloudflareRuntime = async () => {
+    mkdirSync(CF_DIR, { recursive: true })
+    const savedCfDomains = (Array.isArray(config.domains) ? config.domains : [])
+      .filter(item => item && item.provider === 'cf' && typeof item.domain === 'string' && item.domain.trim())
+      .map(item => item.domain.trim())
+    let current = readCloudflareConfig()
+    const credentials = listLocalCfCredentials()
+    const hostname = current.domains[0] || savedCfDomains[0] || ''
+    const actions = []
+    const warnings = []
+
+    const syncDshPublic = async targetHost => {
+      try {
+        const trusted = await ensureTrustedHosts([targetHost])
+        if (trusted?.error) warnings.push(`更新 trustedHosts 失败：${trusted.error}`)
+        else if (trusted?.changed) actions.push(`已将 ${targetHost} 加入 DSH trustedHosts`)
+        const publicUrl = await ensurePublicUrl(`https://${targetHost}`)
+        if (publicUrl?.error) warnings.push(`更新 publicUrl 失败：${publicUrl.error}`)
+        else if (publicUrl?.changed) actions.push(`已将 publicUrl 设为 https://${targetHost}`)
+      } catch (error) {
+        warnings.push(`同步 DSH 公网地址失败：${error?.message ?? String(error)}`)
+      }
+    }
+
+    if (current.tunnel && current.domains.length && current.credentialsExists) {
+      await syncDshPublic(current.domains[0])
+      return {
+        changed: false, createdTunnel: false, hostname: current.domains[0], tunnelId: current.tunnel,
+        summary: `Cloudflare 配置已就绪（tunnel ${current.tunnel.slice(0, 8)}… → ${current.domains[0]}）`,
+        actions, warnings,
+      }
+    }
+    if (current.tunnel && current.domains.length && !current.credentialsExists) {
+      throw new Error(`已有 config.yml（tunnel ${current.tunnel}）但缺少凭据文件 ${current.credentialsFile}；Cloudflare 不会再次返回已有隧道的 secret，请恢复该 JSON 文件，或备份并移除旧 config.yml 后重试`)
+    }
+    if (!hostname) {
+      throw new Error('缺少公网域名：请先展开「更多配置」→「域名 / 端口映射」，添加一个 Cloudflare 域名（例如 ssh.example.com），再点击「生成运行代理配置」')
+    }
+
+    let tunnelId = ''
+    let credentialsFile = ''
+    let createdTunnel = false
+    if (current.tunnel) {
+      tunnelId = current.tunnel
+      credentialsFile = current.credentialsFile
+    } else if (credentials.length > 0) {
+      tunnelId = credentials[0].TunnelID
+      credentialsFile = credentials[0].file
+      actions.push(`复用本机 cloudflared 凭据（${tunnelId.slice(0, 8)}…）`)
+    } else {
+      const exe = findExecutable('cloudflared')
+      if (!exe) throw new Error('未安装 cloudflared：请先点击「安装 / 更新 CF」，安装完成后再点击「生成运行代理配置」')
+      const auth = readCertAuthorization()
+      if (!auth) {
+        launch(exe, ['tunnel', 'login'])
+        throw new Error('尚未授权 Cloudflare：已打开授权页面，请在浏览器登录并授权要使用的域名，然后再次点击「生成运行代理配置」')
+      }
+      const zonePayload = await cfApi(auth.apiToken, 'GET', `/zones/${encodeURIComponent(auth.zoneID)}`)
+      const zone = zonePayload.result
+      const zoneName = String(zone?.name ?? '')
+      const accountId = String(zone?.account?.id ?? '')
+      if (!zoneName || !accountId) throw new Error('无法从 Cloudflare 授权读取 zone/account 信息，请重新点击「CF 授权」')
+      if (hostname !== zoneName && !hostname.endsWith(`.${zoneName}`)) {
+        throw new Error(`域名 ${hostname} 不在已授权的 Cloudflare zone ${zoneName} 内：请重新点击「CF 授权」并选择包含该域名的 zone`)
+      }
+      const tunnelSecret = randomBytes(32).toString('base64')
+      const baseName = `dsh-${hostname.replace(/[^a-zA-Z0-9-]/g, '-').slice(0, 40)}`.replace(/-+/g, '-').replace(/-$/, '')
+      // A fresh tunnel per bootstrap keeps existing tunnels/DNS untouched.
+      const tunnelName = `${baseName}-${randomBytes(2).toString('hex')}`
+      const created = await cfApi(auth.apiToken, 'POST', `/accounts/${encodeURIComponent(accountId)}/cfd_tunnel`, {
+        name: tunnelName,
+        tunnel_secret: tunnelSecret,
+        config_src: 'local',
+      })
+      const result = created.result
+      tunnelId = String(result?.id ?? '')
+      if (!tunnelId) throw new Error('Cloudflare 未返回新建隧道的 ID')
+      createdTunnel = true
+      credentialsFile = join(CF_DIR, `${tunnelId}.json`)
+      const credentialsPayload = {
+        AccountTag: accountId,
+        TunnelSecret: typeof result?.secret === 'string' && result.secret ? result.secret : tunnelSecret,
+        TunnelID: tunnelId,
+      }
+      const credentialsTemp = `${credentialsFile}.${process.pid}.tmp`
+      writeFileSync(credentialsTemp, `${JSON.stringify(credentialsPayload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+      renameSync(credentialsTemp, credentialsFile)
+      actions.push(`已创建 Cloudflare 隧道 ${tunnelName}，并生成凭据 ${credentialsFile}`)
+
+      const recordTarget = `${tunnelId}.cfargotunnel.com`
+      let dnsRecords = []
+      try {
+        const dnsList = await cfApi(auth.apiToken, 'GET', `/zones/${encodeURIComponent(zone.id)}/dns_records?name=${encodeURIComponent(hostname)}`)
+        dnsRecords = Array.isArray(dnsList.result) ? dnsList.result : []
+      } catch (error) {
+        warnings.push(`读取 DNS 记录失败：${error?.message ?? String(error)}`)
+      }
+      if (dnsRecords.length === 0) {
+        try {
+          await cfApi(auth.apiToken, 'POST', `/zones/${encodeURIComponent(zone.id)}/dns_records`, {
+            type: 'CNAME', name: hostname, content: recordTarget, proxied: true, ttl: 1,
+          })
+          actions.push(`已创建 DNS 路由 ${hostname} → ${recordTarget}`)
+        } catch (error) {
+          warnings.push(`自动创建 DNS 路由失败：${error?.message ?? String(error)}；请在 Cloudflare 控制台把 ${hostname} 的 CNAME 指向 ${recordTarget}`)
+        }
+      } else {
+        const existing = dnsRecords[0]
+        if (existing?.type === 'CNAME' && existing?.content === recordTarget) {
+          actions.push(`DNS 路由已指向该隧道（${hostname}）`)
+        } else {
+          warnings.push(`已存在其他 DNS 记录（${existing?.type ?? '?'} → ${existing?.content ?? '?'}），未修改；请手动将其指向 ${recordTarget}`)
+        }
+      }
+    }
+
+    const yaml = renderCloudflareConfig(tunnelId, credentialsFile, hostname)
+    let changed = false
+    let existingText = ''
+    try { existingText = readFileSync(CF_CONFIG_PATH, 'utf8') } catch {}
+    if (existingText !== yaml) {
+      if (existingText.trim()) {
+        try { writeFileSync(`${CF_CONFIG_PATH}.bak-${Date.now()}`, existingText, 'utf8') } catch {}
+      }
+      const temp = `${CF_CONFIG_PATH}.${process.pid}.tmp`
+      writeFileSync(temp, yaml, 'utf8')
+      renameSync(temp, CF_CONFIG_PATH)
+      changed = true
+      actions.push(`已生成 ${CF_CONFIG_PATH}`)
+    }
+    current = readCloudflareConfig()
+
+    await syncDshPublic(hostname)
+    return {
+      changed: changed || createdTunnel,
+      createdTunnel,
+      hostname,
+      tunnelId,
+      summary: `Cloudflare 配置已就绪（tunnel ${tunnelId.slice(0, 8)}… → ${hostname}）`,
+      actions,
+      warnings,
+    }
+  }
+
   const handlers = {
     status: async args => status(args),
 
-    // Regenerate the runtime proxy script and launcher config under ~/.dsh/cloudflare-run.
+    // Fresh-machine bootstrap: regenerate runtime proxy scripts, and generate
+    // missing ~/.cloudflared/config.yml + tunnel credentials when possible.
     'proxy-generate': async () => {
       let result
       try {
@@ -1086,13 +1315,48 @@ export function apply(ctx, config) {
         return fail(`生成运行代理配置失败：${error?.message ?? String(error)}`)
       }
       if (result.failed.length) return fail(`生成运行代理配置失败：${result.failed.map(file => `${file.name}: ${file.error}`).join('；')}`)
-      const running = await isPortListening(PROXY_PORT)
-      const changedNames = result.changed.join('、')
-      const summary = result.changed.length
-        ? `已生成运行代理配置：${changedNames} → ${RUN_DIR}${running ? '；代理正在运行，重启代理后新配置生效' : ''}`
-        : `运行代理配置已是最新：${result.files.map(file => file.name).join('、')} → ${RUN_DIR}`
+      const lines = []
+      if (result.changed.length) lines.push(`已生成运行代理脚本：${result.changed.join('、')} → ${RUN_DIR}`)
+      else lines.push(`运行代理脚本已是最新：${result.files.map(file => file.name).join('、')} → ${RUN_DIR}`)
+
+      let cf
+      try {
+        cf = await ensureCloudflareRuntime()
+      } catch (error) {
+        statusCache = null
+        return fail(`${lines.join('；')}；但 Cloudflare 运行配置未完成：${error?.message ?? String(error)}`)
+      }
+      lines.push(cf.summary)
+      for (const action of cf.actions) lines.push(`· ${action}`)
+      for (const warning of cf.warnings) lines.push(`⚠ ${warning}`)
+
+      // Apply what was just generated: start the local proxy and make sure the
+      // tunnel runs from the generated config. Existing healthy processes are left alone.
+      if (process.env.DSH_TUNNEL_CONSOLE_NO_SERVICES === '1') {
+        lines.push('（测试模式：已跳过服务启动）')
+      } else try {
+        const proxyListening = await isPortListening(PROXY_PORT)
+        if (proxyListening && result.changed.length) {
+          await stopProxy()
+          const started = await startProxy()
+          if (started.started) lines.push('已重启本机反向代理以加载新脚本')
+        } else if (!proxyListening) {
+          const started = await startProxy()
+          if (started.started) lines.push('已启动本机反向代理')
+          else if (started.error) lines.push(`⚠ 本机反向代理未启动：${started.error}`)
+        }
+        const tunnelState = await cloudflaredState()
+        if (cf.changed && tunnelState.running) await stopCloudflared()
+        const startedTunnel = await startCloudflared()
+        if (startedTunnel.started) lines.push('已启动 Cloudflare Tunnel')
+        else if (startedTunnel.error) lines.push(`⚠ Cloudflare Tunnel 未启动：${startedTunnel.error}`)
+      } catch (error) {
+        lines.push(`⚠ 启动服务失败：${error?.message ?? String(error)}`)
+      }
       statusCache = null
-      return ok(summary)
+      slowProbeCache = null
+      cfProcessCache = null
+      return ok(lines.join('；').replace(/；· /g, '；'))
     },
 
     'proxy-start': async () => ok(await startProxy()),

@@ -180,7 +180,7 @@ window.__ModuleLoader__.load({
     ,"svcRefresh": "Refresh"
     ,"svcHint": "Stopping the proxy or tunnel interrupts public access until started again. The proxy follows DSH's port automatically after a Host restart."
     ,"svcGenerate": "Generate runtime proxy config"
-    ,"svcGenerateHint": "Writes the runtime reverse-proxy script and launcher into ~/.dsh/cloudflare-run."
+    ,"svcGenerateHint": "Bootstraps the runtime: writes the proxy script/launcher and fills missing ~/.cloudflared config.yml / credentials (add a CF domain and authorize CF first)."
     ,"svcScriptMissing": "proxy script missing / outdated"
     ,"svcShortTokens": "Web access codes"
     ,"svcPublicUrl": "Public URL"
@@ -221,7 +221,7 @@ window.__ModuleLoader__.load({
     "svcRefresh": "刷新",
     "svcHint": "停止代理或隧道会中断公网访问，需重新开启；Host 重启后代理会自动跟随新的 DSH 端口。",
     "svcGenerate": "生成运行代理配置",
-    "svcGenerateHint": "重新生成运行代理脚本与启动配置到 ~/.dsh/cloudflare-run。",
+    "svcGenerateHint": "补齐运行环境：生成运行代理脚本与启动配置，缺失时生成 ~/.cloudflared/config.yml 及隧道凭据（需先添加 CF 域名并完成 CF 授权）。",
     "svcScriptMissing": "代理脚本缺失或已过期",
     "svcShortTokens": "网页短令牌",
     "svcPublicUrl": "公网入口",
@@ -439,7 +439,7 @@ window.__ModuleLoader__.load({
       const direct = async () => {
         const controller = new AbortController()
         const timeoutMs = name === 'cf-update' || name === 'cf-install force' ? 120000
-          : name === 'plugin-update' ? 60000 : 12000
+          : name === 'plugin-update' ? 60000 : name === 'proxy-generate' ? 60000 : 12000
         const timer = setTimeout(() => controller.abort(), timeoutMs)
         try {
           const response = await fetch('/__tunnel-console/action', {
