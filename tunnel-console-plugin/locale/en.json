@@ -119,6 +119,8 @@
     "svcHint": "Stopping the proxy or tunnel interrupts public access until started again. The proxy follows DSH's port automatically after a Host restart.",
     "svcGenerate": "Generate runtime proxy config",
     "svcImportToken": "Import tunnel token",
+    "runtimeTitle": "Runtime config & managed tunnel",
+    "runtimeSub": "Generate runtime proxy files, config.yml and tunnel credentials; import a Dashboard-managed tunnel token.",
     "svcImportTokenPrompt": "Paste the Cloudflare Dashboard-managed tunnel token. It will be saved to local DSH credentials; config.yml is generated and remote ingress is aligned to 127.0.0.1:63600.",
     "svcImportTokenPlaceholder": "Paste the Cloudflare Dashboard-managed tunnel token (Dashboard → Networks → Tunnels → install connector)",
     "svcManagedToken": "Dashboard-managed (token)",

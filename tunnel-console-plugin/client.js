@@ -181,6 +181,8 @@ window.__ModuleLoader__.load({
     ,"svcHint": "Stopping the proxy or tunnel interrupts public access until started again. The proxy follows DSH's port automatically after a Host restart."
     ,"svcGenerate": "Generate runtime proxy config"
     ,"svcImportToken": "Import tunnel token"
+    ,"runtimeTitle": "Runtime config & managed tunnel"
+    ,"runtimeSub": "Generate runtime proxy files, config.yml and tunnel credentials; import a Dashboard-managed tunnel token."
     ,"svcImportTokenPrompt": "Paste the Cloudflare Dashboard-managed tunnel token. It will be saved to local DSH credentials; config.yml is generated and remote ingress is aligned to 127.0.0.1:63600."
     ,"svcImportTokenPlaceholder": "粘贴 Cloudflare 托管隧道 Token（Dashboard → Networks → Tunnels → 安装连接器）"
     ,"svcManagedToken": "Dashboard-managed (token)"
@@ -226,6 +228,8 @@ window.__ModuleLoader__.load({
     "svcHint": "停止代理或隧道会中断公网访问，需重新开启；Host 重启后代理会自动跟随新的 DSH 端口。",
     "svcGenerate": "生成运行代理配置",
     "svcImportToken": "导入隧道 Token",
+    "runtimeTitle": "运行配置与托管隧道",
+    "runtimeSub": "生成运行代理脚本、config.yml 与隧道凭据；导入 Dashboard 托管隧道 Token。",
     "svcImportTokenPrompt": "粘贴 Cloudflare 托管隧道 Token。将保存到本机 DSH 凭据，生成 config.yml，并把远端 ingress 对齐到固定代理端口 127.0.0.1:63600。",
     "svcImportTokenPlaceholder": "粘贴 Cloudflare 托管隧道 Token（Dashboard → Networks → Tunnels → 安装连接器）",
     "svcManagedToken": "Dashboard 托管（token）",
@@ -524,7 +528,7 @@ window.__ModuleLoader__.load({
       return h('span', { style: { ...styles.badge, ...(ok ? styles.badgeOk : styles.badgeOff) } }, children)
     }
 
-    function TunnelServicesCard({ status, busy, onAction, onGenerate, onImportToken, managedToken, onManagedTokenChange, t }) {
+    function TunnelServicesCard({ status, busy, onAction, t }) {
       const proxy = status?.proxy ?? {}
       const tunnel = status?.tunnel ?? {}
       const autostart = status?.autostart ?? {}
@@ -569,21 +573,9 @@ window.__ModuleLoader__.load({
             h('p', { style: styles.sub }, t('svcSub')),
           ),
           h('div', { style: styles.row },
-            h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onGenerate() }, t('svcGenerate')),
             h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onAction('tunnel-up') }, t('svcStartAll')),
             h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onAction('tunnel-down') }, t('svcStopAll')),
           ),
-        ),
-        h('div', { style: { ...styles.row, marginTop: 10 } },
-          h('input', {
-            style: { ...styles.input, flex: '1 1 260px' },
-            type: 'password',
-            autoComplete: 'off',
-            placeholder: t('svcImportTokenPlaceholder'),
-            value: managedToken,
-            onChange: event => onManagedTokenChange(event.target.value),
-          }),
-          h('button', { style: styles.ghost, disabled: !!busy || !managedToken.trim(), onClick: () => void onImportToken() }, t('svcImportToken')),
         ),
         h('div', { style: styles.svcRows }, rows.map(row =>
           h('div', { key: row.key, style: styles.svcRow },
@@ -613,8 +605,6 @@ window.__ModuleLoader__.load({
             h('span', { style: styles.statusVal }, webTokens.length ? `${webTokens.length}` : t('svcNone')),
           ),
         ),
-        h('div', { style: styles.hint }, t('svcHint')),
-        h('div', { style: styles.hint }, t('svcGenerateHint')),
       )
     }
 
@@ -1107,7 +1097,7 @@ window.__ModuleLoader__.load({
           h('button', { style: styles.ghost, onClick: () => setShowAdvanced(value => !value) }, showAdvanced ? t('advancedHide') : t('advancedShow')),
         ),
 
-        h(TunnelServicesCard, { status, busy, onAction: runServiceAction, onGenerate: () => runServiceAction('proxy-generate'), onImportToken: importTunnelToken, managedToken, onManagedTokenChange: setManagedToken, t }),
+        h(TunnelServicesCard, { status, busy, onAction: runServiceAction, t }),
         h(UpdateCard, {
           status,
           busy,
@@ -1118,51 +1108,9 @@ window.__ModuleLoader__.load({
           t,
         }),
 
-        h('div', { style: styles.card },
-          h('div', { style: styles.cardHead },
-            h('div', null, h('h3', { style: styles.title }, t('statusTitle'))),
-            h('div', { style: styles.row },
-              h(Badge, { ok: !!cf.executable }, t(cf.executable ? 'cfInstalled' : 'cfNotInstalled')),
-              h(Badge, { ok: !!cf.certificate }, t(cf.certificate ? 'cfAuthorized' : 'cfNotAuthorized')),
-              h(Badge, { ok: !!zn.executable }, t(zn.executable ? 'znInstalled' : 'znNotInstalled')),
-              h(Badge, { ok: znLogin }, t(znLogin ? 'znAuthorized' : 'znNotAuthorized')),
-            ),
-          ),
-          status?.raw
-            ? h('pre', { style: styles.text }, status.raw)
-            : h('div', { style: styles.statusGrid },
-              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusWebPort')), h('span', { style: styles.statusVal, ...styles.mono }, web.port ? String(web.port) : '—')),
-              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusLaunchToken')), h('span', { style: styles.statusVal, ...styles.mono }, web.token ? `${String(web.token).slice(0, 4)}…${String(web.token).slice(-4)}` : '—')),
-              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusTunnelId')), h('span', { style: styles.statusVal, ...styles.mono }, cf.config?.tunnel || '—')),
-              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, 'cloudflared'), h('span', { style: styles.statusVal }, cf.executable || '—')),
-              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusCertPath')), h('span', { style: styles.statusVal, ...styles.mono }, cf.certificatePath || '—')),
-              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusZnClient')), h('span', { style: styles.statusVal }, zn.executable || '—')),
-              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusZnState')), h('span', { style: styles.statusVal }, zn.status ? JSON.stringify(zn.status).slice(0, 200) : '—')),
-            ),
-        ),
+        h(RemoteAccessCard, { ctx, setMessage }),
+        h(PairingCard, { ctx, setMessage }),
 
-        h('div', { style: styles.grid },
-          h('div', { style: styles.card },
-            h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('installTitle')))),
-            h('div', { style: styles.row },
-              h('button', { style: styles.button, onClick: () => void afterChange('cf-update'), disabled: !!busy }, t('installCf')),
-              h('button', { style: styles.button, onClick: () => void afterChange('zn-install'), disabled: !!busy }, t('installZn')),
-            ),
-            h('div', { style: styles.hint }, t('installHint')),
-          ),
-          h('div', { style: styles.card },
-            h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('authTitle')))),
-            h('div', { style: styles.row },
-              h('button', { style: styles.button, onClick: () => void invoke('cf-login', t('authCf')), disabled: !!busy }, t('authCf')),
-              h('button', { style: styles.button, onClick: () => void invoke('zn-login', t('authZn')), disabled: !!busy }, t('authZn')),
-            ),
-            h('div', { style: styles.hint }, t('authHint')),
-          ),
-        ),
-
-        showAdvanced ? h(React.Fragment, null,
-          h(RemoteAccessCard, { ctx, setMessage }),
-          h(PairingCard, { ctx, setMessage }),
         h('div', { style: styles.card },
           h('div', { style: styles.cardHead },
             h('div', null, h('h3', { style: styles.title }, t('shortTitle')), h('p', { style: styles.sub }, t('shortSub'))),
@@ -1202,6 +1150,58 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.hint }, t('shortHint')),
         ),
 
+        showAdvanced ? h(React.Fragment, null,
+        h('div', { style: styles.card },
+          h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('runtimeTitle')), h('p', { style: styles.sub }, t('runtimeSub')))),
+          h('div', { style: styles.row },
+            h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void runServiceAction('proxy-generate') }, t('svcGenerate')),
+          ),
+          h('div', { style: { ...styles.row, marginTop: 8 } },
+            h('input', { style: { ...styles.input, flex: '1 1 260px' }, type: 'password', autoComplete: 'off', placeholder: t('svcImportTokenPlaceholder'), value: managedToken, onChange: event => setManagedToken(event.target.value) }),
+            h('button', { style: styles.ghost, disabled: !!busy || !managedToken.trim(), onClick: () => void importTunnelToken() }, t('svcImportToken')),
+          ),
+          h('div', { style: styles.hint }, t('svcGenerateHint')),
+          h('div', { style: styles.hint }, t('svcHint')),
+        ),
+        h('div', { style: styles.card },
+          h('div', { style: styles.cardHead },
+            h('div', null, h('h3', { style: styles.title }, t('statusTitle'))),
+            h('div', { style: styles.row },
+              h(Badge, { ok: !!cf.executable }, t(cf.executable ? 'cfInstalled' : 'cfNotInstalled')),
+              h(Badge, { ok: !!cf.certificate }, t(cf.certificate ? 'cfAuthorized' : 'cfNotAuthorized')),
+              h(Badge, { ok: !!zn.executable }, t(zn.executable ? 'znInstalled' : 'znNotInstalled')),
+              h(Badge, { ok: znLogin }, t(znLogin ? 'znAuthorized' : 'znNotAuthorized')),
+            ),
+          ),
+          status?.raw
+            ? h('pre', { style: styles.text }, status.raw)
+            : h('div', { style: styles.statusGrid },
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusWebPort')), h('span', { style: styles.statusVal, ...styles.mono }, web.port ? String(web.port) : '—')),
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusLaunchToken')), h('span', { style: styles.statusVal, ...styles.mono }, web.token ? `${String(web.token).slice(0, 4)}…${String(web.token).slice(-4)}` : '—')),
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusTunnelId')), h('span', { style: styles.statusVal, ...styles.mono }, cf.config?.tunnel || '—')),
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, 'cloudflared'), h('span', { style: styles.statusVal }, cf.executable || '—')),
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusCertPath')), h('span', { style: styles.statusVal, ...styles.mono }, cf.certificatePath || '—')),
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusZnClient')), h('span', { style: styles.statusVal }, zn.executable || '—')),
+              h('div', { style: styles.statusRow }, h('span', { style: styles.statusKey }, t('statusZnState')), h('span', { style: styles.statusVal }, zn.status ? JSON.stringify(zn.status).slice(0, 200) : '—')),
+            ),
+        ),
+
+          h('div', { style: styles.card },
+            h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('installTitle')))),
+            h('div', { style: styles.row },
+              h('button', { style: styles.button, onClick: () => void afterChange('cf-update'), disabled: !!busy }, t('installCf')),
+              h('button', { style: styles.button, onClick: () => void afterChange('zn-install'), disabled: !!busy }, t('installZn')),
+            ),
+            h('div', { style: styles.hint }, t('installHint')),
+          ),
+          h('div', { style: styles.card },
+            h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('authTitle')))),
+            h('div', { style: styles.row },
+              h('button', { style: styles.button, onClick: () => void invoke('cf-login', t('authCf')), disabled: !!busy }, t('authCf')),
+              h('button', { style: styles.button, onClick: () => void invoke('zn-login', t('authZn')), disabled: !!busy }, t('authZn')),
+            ),
+            h('div', { style: styles.hint }, t('authHint')),
+          ),
         h('div', { style: styles.card },
           h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('tokenTitle')), h('p', { style: styles.sub }, t('tokenSub')))),
           h('div', { style: styles.row },
@@ -1286,7 +1286,6 @@ window.__ModuleLoader__.load({
 
         h(DeviceCard, { deviceHubRef: props.deviceHubRef, useResource: props.useResource, setMessage, ctx }),
         ) : null,
-
         message ? h('div', { style: { ...styles.toast, ...(message.startsWith(t('errorPrefix')) ? styles.toastError : {}) } }, message) : null,
         sessionId ? null : h('div', { style: styles.error }, t('noMainSession')),
       )
