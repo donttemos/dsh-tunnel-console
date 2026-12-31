@@ -2960,8 +2960,13 @@ export function apply(ctx, config) {
   pruneLanTimer.unref?.()
   startLanVerifyServer()
   syncLanFlagFiles()
+  const lanUpgradeTimer = setTimeout(() => {
+    if (config.lanProxyEnabled === true) void startLanProxy({ persist: false }).catch(() => {})
+  }, 2000)
+  lanUpgradeTimer.unref?.()
 
   ctx.effect(() => () => {
+    clearTimeout(lanUpgradeTimer)
     clearInterval(pruneLanTimer)
     try { lanVerifyServer?.close() } catch {}
     lanVerifyServer = null
@@ -2969,11 +2974,11 @@ export function apply(ctx, config) {
 
   const lanProxyProcessAsync = () => {
     const port = lanProxyPort()
-    if (platform() !== 'win32') return Promise.resolve({ pid: 0 })
+    if (platform() !== 'win32') return Promise.resolve({ pid: 0, startedMs: 0 })
     return psAsync(
-      `$c=Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object {$_.LocalAddress -eq '127.0.0.1'} | Select-Object -First 1; if($c){ "LAN_PID=$($c.OwningProcess)" }`,
+      `$c=Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object {$_.LocalAddress -eq '127.0.0.1'} | Select-Object -First 1; if($c){ $st=0; try { $st=[DateTimeOffset](Get-Process -Id $c.OwningProcess).StartTime.ToUniversalTime().ToUnixTimeMilliseconds() } catch {}; "LAN_PID=$($c.OwningProcess) LAN_STARTED=$st" }`,
       4000,
-    ).then(r => ({ pid: Number(/LAN_PID=(\d+)/.exec(r?.stdout ?? '')?.[1] ?? 0) })).catch(() => ({ pid: 0 }))
+    ).then(r => ({ pid: Number(/LAN_PID=(\d+)/.exec(r?.stdout ?? '')?.[1] ?? 0), startedMs: Number(/LAN_STARTED=(\d+)/.exec(r?.stdout ?? '')?.[1] ?? 0) })).catch(() => ({ pid: 0, startedMs: 0 }))
   }
 
   const startLanProxy = async ({ persist = true } = {}) => {
@@ -2982,6 +2987,15 @@ export function apply(ctx, config) {
     if (!lanVerifyPort) startLanVerifyServer()
     syncLanFlagFiles()
     const port = lanProxyPort()
+    // Auto-restart stale LAN proxy process if script on disk is newer than the process.
+    if (process.env.DSH_TUNNEL_CONSOLE_NO_SERVICES !== '1' && platform() === 'win32' && (await isPortListening(port))) {
+      const procInfo = await lanProxyProcessAsync()
+      const scriptFile = join(RUN_DIR, 'dsh-lan-proxy.mjs')
+      const scriptMtime = existsSync(scriptFile) ? statSync(scriptFile).mtimeMs : 0
+      if (procInfo.pid && procInfo.startedMs > 0 && scriptMtime > procInfo.startedMs + 500) {
+        await stopLanProxy({ persist: false })
+      }
+    }
     if (process.env.DSH_TUNNEL_CONSOLE_NO_SERVICES !== '1' && !(await isPortListening(port))) {
       mkdirSync(RUN_DIR, { recursive: true })
       const { exe, asNode } = nodeExecutable()

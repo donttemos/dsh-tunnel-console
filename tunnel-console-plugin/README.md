@@ -8,7 +8,7 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.21** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.22** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
 
 ## New users: one-click setup
 
@@ -74,6 +74,9 @@ Restart or reload the plugin and enable `dsh-tunnel-console` after installation.
 - **Redacted diagnostics bundle**: click “Export diagnostics (redacted)” in Advanced / Runtime config, or run `diagnostics-export`. Exports a JSON containing version, protocol settings, health summary, recent health events, active-connection colos, proxy log tail and config summary with all tokens, `token=` params, cookies and long encoded strings stripped.
 
 ## LAN free access (dynamic HTTP proxy, v1.2.18)
+
+- **Host-direct vs remote & LAN proxy self-update (v1.2.22)**: on the host machine itself (loopback hostname or Desktop `<webview>`), sidebar private addresses are rewritten to direct `http://127.0.0.1:port` without tunnel or unwanted `https://`. For remote browsers, interception uses the universal `enterUrl` ticket-to-cookie redirect compatible with older running LAN proxies. The plugin now automatically restarts a running LAN proxy process when `dsh-lan-proxy.mjs` on disk is newer than the process start time.
+
 
 - **Sidebar browser direct input (v1.2.21)**: type `127.0.0.1:3000`, `localhost:8080`, `192.168.x.x:port` (fullwidth colon supported) directly into DSH's right-hand “Browser” panel and press Enter — it opens through the LAN tunnel automatically. Implemented by intercepting the sidebar form submit in capture phase in our client half, obtaining a `lan-link` (`goUrl` 302-to-cookie link), writing it into the React-controlled input and triggering native navigation. Public URLs and Desktop `<webview>` are untouched; toggle available in the card.
 

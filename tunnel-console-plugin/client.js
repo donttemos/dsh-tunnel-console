@@ -763,6 +763,13 @@ window.__ModuleLoader__.load({
     const setLanBarDirectEnabled = enabled => {
       try { window.localStorage.setItem(LAN_BAR_DIRECT_KEY, enabled ? '1' : '0') } catch {}
     }
+    const isHostMachineBrowser = () => {
+      try {
+        if (window.dshDesktop?.browser) return true // Desktop native <webview> runs on the host machine.
+        const host = String(window.location?.hostname || '').toLowerCase()
+        return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]'
+      } catch { return false }
+    }
 
     function normalizeLanAddressInput(raw) {
       let text = String(raw ?? '').trim()
@@ -775,29 +782,28 @@ window.__ModuleLoader__.load({
       const rest = text.replace(/^https?:\/\//i, '')
       const authority = rest.split(/[/?#]/)[0]
       if (!authority || authority.includes('@') || authority.includes('*')) return ''
+      const schemePrefix = hasScheme ? text.slice(0, text.indexOf('://') + 3) : 'http://'
+      const tail = rest.slice(authority.length)
       let host = ''
       const m6 = /^\[([0-9a-fA-F:.]+)\](?::(\d{1,5}))?$/.exec(authority)
       if (m6) {
         host = m6[1].toLowerCase()
         if (!(host === '::1' || host.startsWith('fc') || host.startsWith('fd') || /^fe[89ab]/.test(host))) return ''
-        return `${hasScheme ? text.slice(0, text.indexOf('://') + 3) : 'http://'}${authority}${rest.slice(authority.length)}`
+        return `${schemePrefix}${authority}${tail}`
       }
       const m = /^([a-zA-Z0-9.-]+)(?::(\d{1,5}))?$/.exec(authority)
       if (!m) return ''
       if (m[2] && (Number(m[2]) < 1 || Number(m[2]) > 65535)) return ''
       host = m[1].toLowerCase()
-      const schemePrefix = hasScheme ? text.slice(0, text.indexOf('://') + 3) : 'http://'
-      const tail = rest.slice(authority.length)
       if (host === 'localhost' || host === '0.0.0.0') return `${schemePrefix}${authority}${tail}`
       const ipM = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
       if (ipM) {
         const [a, b] = [Number(ipM[1]), Number(ipM[2])]
         if ([a, b, Number(ipM[3]), Number(ipM[4])].some(n => n > 255)) return ''
-        const priv = a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) || host === '0.0.0.0'
+        const priv = a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254)
         return priv ? `${schemePrefix}${authority}${tail}` : ''
       }
       if (host.endsWith('.local')) return `${schemePrefix}${authority}${tail}`
-      // Single-label intranet machine name (e.g. nas:8080, printer:80).
       if (!host.includes('.') && /^[a-z0-9-]+$/.test(host)) return `${schemePrefix}${authority}${tail}`
       return ''
     }
@@ -821,32 +827,59 @@ window.__ModuleLoader__.load({
         } catch {}
       }
 
+      const writeInputAndSubmit = (form, input, nextUrl) => {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+        if (setter) setter.call(input, nextUrl)
+        else input.value = nextUrl
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        setTimeout(() => {
+          if (!form.isConnected) return
+          // Explicit one-shot bypass flag so our capture handler lets the native submit through.
+          form.dataset.lanDirectPass = '1'
+          const btn = form.querySelector('button[type="submit"]')
+          if (btn) btn.click()
+          else form.requestSubmit?.()
+        }, 0)
+      }
+
       const isSidebarBrowserForm = form => {
         if (!form || form.tagName !== 'FORM') return false
         const input = form.querySelector('input')
         const submitBtn = form.querySelector('button[type="submit"]')
         if (!input || !submitBtn) return false
-        // BrowserBody address input sets spellCheck={false}; toolbar has >=4 buttons.
         if (!(input.spellCheck === false || input.getAttribute('spellcheck') === 'false')) return false
         return form.querySelectorAll('button').length >= 4
       }
 
       const onSubmitCapture = event => {
         try {
-          if (!isLanBarDirectEnabled()) return
-          // Desktop's <webview> already runs on the host machine — no tunnel needed there.
-          if (typeof window !== 'undefined' && window.dshDesktop?.browser) return
           const form = event.target
+          // One-shot pass-through for the programmatic re-submit we trigger below.
+          if (form?.dataset?.lanDirectPass === '1') {
+            delete form.dataset.lanDirectPass
+            return
+          }
+          if (!isLanBarDirectEnabled()) return
           if (!isSidebarBrowserForm(form)) return
           const input = form.querySelector('input')
           const target = normalizeLanAddressInput(input.value)
           if (!target) return
 
-          // Stop sidebar browser's own handler from loading https://127.0.0.1:... directly.
+          // Stop sidebar's own handler from turning 127.0.0.1:xxxx into https://127.0.0.1:xxxx.
           event.preventDefault()
           event.stopPropagation()
           event.stopImmediatePropagation?.()
 
+          // On the host machine itself (local loopback web UI or Desktop webview):
+          // open http://127.0.0.1:... DIRECTLY — never route local traffic through HTTPS tunnel.
+          if (isHostMachineBrowser()) {
+            writeInputAndSubmit(form, input, target)
+            showToast('本机直连访问内网地址', true)
+            return
+          }
+
+          // Remote browser accessing DSH over the Internet: use the tunnel enterUrl
+          // (supported by every LAN proxy version: sets session cookie, 302 -> clean URL).
           if (form.dataset.lanTunnelBusy === '1') return
           form.dataset.lanTunnelBusy = '1'
           showToast('正在通过内网隧道连接…', true)
@@ -859,22 +892,14 @@ window.__ModuleLoader__.load({
           })
             .then(r => r.json())
             .then(result => {
+              delete form.dataset.lanTunnelBusy
               if (!result || result.kind !== 'success') throw new Error(result?.text || '内网隧道连接失败')
               let data = null
               try { data = JSON.parse(result.text) } catch {}
-              const nextUrl = data?.goUrl || data?.enterUrl || data?.url
+              // Prefer enterUrl (ticket -> cookie -> 302 clean URL) — compatible with all proxy builds.
+              const nextUrl = data?.enterUrl || data?.url
               if (!nextUrl) throw new Error('内网隧道地址为空')
-              const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-              if (setter) setter.call(input, nextUrl)
-              else input.value = nextUrl
-              input.dispatchEvent(new Event('input', { bubbles: true }))
-              setTimeout(() => {
-                delete form.dataset.lanTunnelBusy
-                if (!form.isConnected) return
-                const btn = form.querySelector('button[type="submit"]')
-                if (btn) btn.click()
-                else form.requestSubmit?.()
-              }, 0)
+              writeInputAndSubmit(form, input, nextUrl)
             })
             .catch(error => {
               delete form.dataset.lanTunnelBusy

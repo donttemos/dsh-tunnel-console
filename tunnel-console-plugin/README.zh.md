@@ -8,7 +8,7 @@
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-**当前版本：1.2.21**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+**当前版本：1.2.22**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
 
 ## 新用户：一键配置
 
@@ -74,6 +74,12 @@ pnpm add dsh-tunnel-console
 - **脱敏诊断包导出**：在「高级 / 诊断」→「运行配置（诊断）」点击「导出诊断包（脱敏）」，或执行 `diagnostics-export`。导出 JSON 包含版本、协议设置、健康状态摘要、最近健康事件、活跃连接节点（colo）、代理日志尾部与配置摘要；**自动剔除所有 token、`token=` 参数、Cookie 与长编码串**。
 
 ## 内网自由访问（动态 HTTP 代理，v1.2.18）
+
+- **本机直连与远程分流修复（v1.2.22）**：
+  - 若当前就在宿主机上访问 DSH（地址栏 hostname 为 `127.0.0.1`/`localhost`/`::1`，或桌面端原生 `<webview>`），侧边栏输入内网地址会**直接改写成 `http://127.0.0.1:端口` 直连**，不走隧道、也不会被侧边栏补成 `https://` 导致握手失败。
+  - 若是远程浏览器访问 DSH，侧边栏自动隧道改用兼容性最好的 `enterUrl`（票据换 Cookie 再 302 到无 token 干净地址）——即便对端运行的是较早版本的 LAN 代理进程也支持。
+  - **LAN 代理进程自动更新**：插件启动 2 秒后与 `startLanProxy` 时检查运行中的内网代理进程启动时间是否早于 `dsh-lan-proxy.mjs` 脚本更新时间；若脚本更新则自动重启内网代理加载新代码（消除旧进程不认识新路由导致 `invalid-target` 的问题）。
+
 
 - **侧边栏地址栏直接输入（v1.2.21）**：在 DSH 右侧「浏览器」面板地址栏里直接输入 `127.0.0.1:3000`、`localhost:8080`、`192.168.1.50:8080/admin`（兼容中文全角冒号 `：`、`::1`、`10.x`、`172.16-31.x`、`.local` 或内网短主机名），**回车或点「前往」就会自动走内网隧道打开**，无需复制链接或先打开门户！原理是在插件前端以捕获阶段拦截侧边栏表单提交（支持 `localStorage` 或卡片开关关闭），通过已登录会话调用 `lan-link`（长会话模式）换一条 `/go` 链接写回侧边栏原生输入框再触发原生提交——代理先换 Cookie 再 302 到干净的无 token 地址，所以侧边栏的刷新、前进后退都正常。公网网址、桌面端原生 `<webview>` 均不受影响。`lan-link` 返回值新增 `goUrl`（302 换 Cookie 地址）。
 
