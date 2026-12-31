@@ -114,6 +114,7 @@ window.__ModuleLoader__.load({
     "hlSub": "Low-frequency active connection checks, protocol switching, self-healing and alerts.",
     "hlHealthy": "Healthy",
     "hlRecovering": "Connecting…",
+    "syncedTrustedPlugins": "Plugins with synced trustedHosts",
     "hlDown": "Disconnected",
     "hlDegraded": "Degraded",
     "hlUnconfigured": "Not configured",
@@ -375,6 +376,7 @@ window.__ModuleLoader__.load({
     "hlSub": "低频检测活跃边缘连接，支持协议切换、自愈与异常告警。",
     "hlHealthy": "运行健康",
     "hlRecovering": "重连中",
+    "syncedTrustedPlugins": "已同步 trustedHosts 的插件",
     "hlDown": "连接断开",
     "hlDegraded": "状态异常",
     "hlUnconfigured": "未配置隧道",
@@ -646,6 +648,9 @@ window.__ModuleLoader__.load({
           h('div', null, setup.message || t('setupDone')),
           setup.url ? h('div', { style: { ...styles.mono, marginTop: 4 } }, setup.url) : null,
         ) : null,
+        Array.isArray(status?.trustedHostsSync?.syncedPlugins) && status.trustedHostsSync.syncedPlugins.length
+          ? h('div', { style: styles.hint }, `${t('syncedTrustedPlugins')}: ${status.trustedHostsSync.syncedPlugins.join(', ')}`)
+          : null,
       )
     }
 

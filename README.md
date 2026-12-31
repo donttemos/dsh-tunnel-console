@@ -8,7 +8,7 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.10** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.11** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
 
 ## New users: one-click setup
 

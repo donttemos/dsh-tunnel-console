@@ -226,6 +226,7 @@
     "hlApiNote": "说明",
     "hlProcess": "隧道进程",
     "hlRestarts": "自愈重启次数",
-    "hlRecovering": "重连中"
+    "hlRecovering": "重连中",
+    "syncedTrustedPlugins": "已同步 trustedHosts 的插件"
   }
 }

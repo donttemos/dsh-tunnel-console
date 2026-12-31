@@ -226,6 +226,7 @@
     "hlApiNote": "Note",
     "hlProcess": "Process",
     "hlRestarts": "Self-heal restarts",
-    "hlRecovering": "Connecting…"
+    "hlRecovering": "Connecting…",
+    "syncedTrustedPlugins": "Plugins with synced trustedHosts"
   }
 }

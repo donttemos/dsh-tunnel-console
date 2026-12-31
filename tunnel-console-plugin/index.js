@@ -254,6 +254,12 @@ function normalizeSetupDomain(input) {
   return value
 }
 
+function bareAuthority(input) {
+  let value = String(input ?? '').trim().toLowerCase()
+  value = value.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').split(/[/?#]/, 1)[0]
+  return value
+}
+
 function isValidSetupDomain(value) {
   return /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value)
 }
@@ -1173,22 +1179,64 @@ export function apply(ctx, config) {
   }
 
   const ensureTrustedHosts = async extraHosts => {
-    const hosts = [...new Set(extraHosts.map(host => String(host).trim()).filter(Boolean))]
-    if (!hosts.length) return { changed: false, hosts: [] }
+    const hosts = [...new Set(extraHosts.map(bareAuthority).filter(Boolean))]
+    if (!hosts.length) return { changed: false, hosts: [], syncedPlugins: [] }
+    let changed = false
+    let error
     const entry = findEntry(['connection', '@deepseek-ai/dsh-client-connection'])
-    if (!entry) return { changed: false, error: 'connection entry not found' }
-    const effective = effectiveConfigOf(entry)
-    const existing = Array.isArray(effective.trustedHosts) ? effective.trustedHosts : []
-    const next = [...new Set([...existing, ...hosts])]
-    const changed = next.length !== existing.length || next.some((host, i) => host !== existing[i])
-    if (changed) {
-      await configEditor.edit(entry, (current, inherited) => {
-        const base = { ...(inherited ?? {}), ...(current ?? {}) }
-        const prior = Array.isArray(base.trustedHosts) ? base.trustedHosts : []
-        return { ...base, trustedHosts: [...new Set([...prior, ...hosts])] }
-      })
+    if (entry) {
+      const effective = effectiveConfigOf(entry)
+      const existing = Array.isArray(effective.trustedHosts) ? effective.trustedHosts : []
+      const next = [...new Set([...existing, ...hosts])]
+      changed = next.length !== existing.length || next.some((host, i) => host !== existing[i])
+      if (changed) {
+        await configEditor.edit(entry, (current, inherited) => {
+          const base = { ...(inherited ?? {}), ...(current ?? {}) }
+          const prior = Array.isArray(base.trustedHosts) ? base.trustedHosts : []
+          return { ...base, trustedHosts: [...new Set([...prior, ...hosts])] }
+        })
+      }
+    } else {
+      error = 'connection entry not found'
     }
-    return { changed, hosts: next }
+
+    // Also sync third-party plugins that declare their own `trustedHosts` array
+    // (e.g. dsh-connect-workbuddy's independent host-not-trusted gate). Plugins
+    // that do not declare an array `trustedHosts` are left untouched.
+    const syncedPlugins = []
+    const pluginErrors = []
+    let candidates = []
+    try {
+      if (typeof configEditor.configuration === 'function') {
+        candidates = configEditor.configuration().map(item => item.entry)
+      } else {
+        candidates = configEditor.entries()
+      }
+    } catch {}
+    for (const row of candidates) {
+      const id = String(row?.options?.id ?? '')
+      const name = String(row?.options?.name ?? '')
+      if (!id || id === 'connection' || name === '@deepseek-ai/dsh-client-connection' || row === entry) continue
+      if (id === 'tunnel-console' || name === '@local/tunnel-console' || name === 'dsh-tunnel-console') continue
+      const effective = effectiveConfigOf(row)
+      if (!Object.prototype.hasOwnProperty.call(effective, 'trustedHosts') || !Array.isArray(effective.trustedHosts)) continue
+      const existing = effective.trustedHosts
+      const next = [...new Set([...existing, ...hosts])]
+      if (next.length === existing.length) continue
+      try {
+        await configEditor.edit(row, (current, inherited) => {
+          const base = { ...(inherited ?? {}), ...(current ?? {}) }
+          const prior = Array.isArray(base.trustedHosts) ? base.trustedHosts : []
+          return { ...base, trustedHosts: [...new Set([...prior, ...hosts])] }
+        })
+        syncedPlugins.push(id)
+        changed = true
+      } catch (editError) {
+        pluginErrors.push(`${id}: ${editError?.message ?? String(editError)}`)
+      }
+    }
+    lastTrustedHostSync = { hosts, syncedPlugins, pluginErrors, at: Date.now() }
+    return { changed, hosts, syncedPlugins, pluginErrors, ...(error ? { error } : {}) }
   }
 
   const ensurePublicUrl = async url => {
@@ -1655,6 +1703,7 @@ export function apply(ctx, config) {
   scheduleHealthCheck(HEALTH_START_DELAY_MS)
 
   let statusCache = null
+  let lastTrustedHostSync = { hosts: [], syncedPlugins: [], pluginErrors: [], at: 0 }
   let statusInflight = null
   let slowProbeCache = null
   let cfProcessCache = null
@@ -1760,6 +1809,7 @@ export function apply(ctx, config) {
         },
         autostart: autostartState(),
         setup: { ...setupState },
+        trustedHostsSync: lastTrustedHostSync,
         health: {
           ...tunnelHealth,
           protocol: {
@@ -1890,6 +1940,8 @@ export function apply(ctx, config) {
         const trusted = await ensureTrustedHosts([targetHost])
         if (trusted?.error) warnings.push(`更新 trustedHosts 失败：${trusted.error}`)
         else if (trusted?.changed) actions.push(`已将 ${targetHost} 加入 DSH trustedHosts`)
+        if (trusted?.syncedPlugins?.length) actions.push(`已同步第三方插件 trustedHosts：${trusted.syncedPlugins.join('、')}`)
+        for (const pe of trusted?.pluginErrors ?? []) warnings.push(`插件 trustedHosts 同步失败：${pe}`)
         const publicUrl = await ensurePublicUrl(`https://${targetHost}`)
         if (publicUrl?.error) warnings.push(`更新 publicUrl 失败：${publicUrl.error}`)
         else if (publicUrl?.changed) actions.push(`已将 publicUrl 设为 https://${targetHost}`)
