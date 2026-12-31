@@ -88,9 +88,15 @@
 
 **根因**：Web profile 的侧边栏浏览器是远程用户浏览器内的 iframe，不代理请求；README 明确写明 “The package does not proxy or probe remote pages”。因此内网地址解析在远程客户端，且 HTTPS 页面还会拦截 HTTP 混合内容与 private-network 请求。Desktop 的 `<webview>` 跑在宿主机上所以正常。
 
-**方案**：在 `dsh-tunnel-console` 增加「内网服务映射」：填子域名 + 宿主机内网 `host:port` → 自动追加 Cloudflare 远端 ingress 规则（保留现有规则与兜底 404）、创建 DNS CNAME（`proxied=true`）、可选剥离 `X-Frame-Options` / `CSP frame-ancestors` 以便 iframe 内嵌，并提供列表/删除。远程侧边栏浏览器打开映射出的 `https://<sub>.<domain>`，由宿主机 cloudflared 代理到内网。
+**方案（已在 2026-12-31 原型验证通过，待并入 1.2.10）**：不做「每服务一条 ingress」，改为**单条固定规则 + 宿主机动态代理**：
 
-**验收**：远程侧边栏浏览器打开映射子域名可正常加载宿主机内网页面；不影响 DSH 主入口的 ingress 与自愈。安全上仅映射必要服务，建议叠加 Cloudflare Access 或访问校验。
+- 仅新增一个子域名 `<lan-sub>.<domain>` 的 DNS CNAME 与远端 ingress（`→ http://127.0.0.1:<lan-proxy-port>`），保留现有 DSH 入口规则与兜底 404。
+- 内置第二个运行脚本 `dsh-lan-proxy.mjs`（与 `dsh-origin-proxy.mjs` 同机制生成/自启），监听 `127.0.0.1:<lan-proxy-port>`，按 URL 路径 `/<http|https>/<host>:<port>/<path>` 动态转发到宿主机可到达的任意内网地址。
+- 代理负责：HTML `<base>` 注入、`Location` / `Set-Cookie Path` 重写、剥离 `X-Frame-Options` / CSP `frame-ancestors`、WebSocket `upgrade`、HTTPS 上游自签证书可选放行、自身与 DSH 域名防环。
+- 安全：由插件读取本地密钥签发 30 分钟 HMAC 令牌附在 URL（`?__dsh_lan=<token>`），代理校验签名与有效期；**不提供公网令牌签发端点**。可选叠加 Cloudflare Access。
+- 界面：输入任意 `http(s)://<host>:<port>/<path>`，一键生成带令牌的公网链接并可直接用侧边栏浏览器打开；支持填写内网 IP、域名与端口，不做固定服务登记。
+
+**验收**：远程侧边栏浏览器打开签发链接显示目标内网页面（原型已实测 `LAN PROXY OK` 与相对链接）；相对资源、重定向、Cookie、WebSocket 均正常；不影响 DSH 主入口的 ingress 与自愈。
 
 ## 三、非目标（本轮不做）
 

@@ -71,6 +71,18 @@
 - **根因**：Web profile 的侧边栏浏览器是远程用户浏览器内的 iframe，不代理请求（官方 README 明确 “The package does not proxy or probe remote pages”）；内网地址解析在远程客户端，且 HTTPS 页面还会拦截混合内容与 private-network 请求。Desktop 的 `<webview>` 跑在宿主机上，因此本地客户端不受影响。
 - **方案**：通过同一条 Cloudflare Tunnel 把宿主机内网服务映射为公网 HTTPS 子域名（`https://<sub>.<domain>` → `http://<host-lan-ip>:<port>`），必要时剥离 `X-Frame-Options` / CSP 以便 iframe 内嵌。已作为「P0-补2：内网服务映射」写入开发计划。
 
+### 2.9 动态内网代理原型验证（成功，2026-12-31）
+
+在 2.8 的基础上进一步验证「单条固定 ingress + 动态目标」方案，避免每服务一条 ingress 的限制：
+
+- **架构**：`https://<lan-sub>.<domain>/<http|https>/<host>:<port>/<path>?__dsh_lan=<token>`
+  → Cloudflare 边缘 → 现有隧道 → 宿主机动态代理 `127.0.0.1:<lan-proxy-port>` → 目标内网地址。
+- **一次性隧道侧配置**：仅新增一个子域名 `<lan-sub>.<domain>` 的 DNS CNAME 与远端 ingress（`→ http://127.0.0.1:<lan-proxy-port>`），保留原有 DSH 入口规则；目标地址写在 URL 路径里，宿主机代理动态解析，可自由访问任意内网 `host:port`。
+- **代理实现要点**：30 分钟 HMAC 令牌闸门（令牌由持有本地密钥的插件签发，不提供公网签发端点）；禁止代理自身与 DSH 域名防环；HTML 注入 `<base>`、重写 `Location` / `Set-Cookie Path`、剥离 `X-Frame-Options` / CSP `frame-ancestors`、支持 WebSocket `upgrade` 与 HTTPS 上游自签证书。
+- **本地验证**：无令牌 401；带令牌返回 200 且 `<base>` 注入与 iframe 头剥离生效；302 与 Cookie 路径重写正确；WebSocket 101；指向自身返回 400；带公网 Host 经本地代理正常。
+- **远程验证**：远程浏览器打开签发的公网链接，页面显示 `LAN PROXY OK` 与相对链接，整条链路打通。
+- **限制**：本机到部分 Cloudflare 边缘 IP 的运营商路由异常，无法在本机完成最后一跳自测，需由远程浏览器验证；原型代理尚未加入开机自启，待并入 1.2.10 正式实现。
+
 ## 3. 版本演进速览
 
 | 版本 | 与本次工程相关的关键变化 |
