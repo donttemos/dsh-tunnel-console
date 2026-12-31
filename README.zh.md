@@ -8,7 +8,7 @@
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-**当前版本：1.2.17**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+**当前版本：1.2.18**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
 
 ## 新用户：一键配置
 
@@ -73,6 +73,29 @@ pnpm add dsh-tunnel-console
 - **Cookie `Secure` 自动补齐**：外层经 Cloudflare HTTPS 访问（识别 `CF-Visitor` 或 `X-Forwarded-Proto`）时，本机代理会给短令牌 Cookie `dsh_short` 以及上游 DSH 下发的 `Set-Cookie` 自动补上 `; Secure`，防止误用 `http://` 导致 Cookie 泄露；本机纯 HTTP 回环访问不受影响。
 - **脱敏诊断包导出**：在「高级 / 诊断」→「运行配置（诊断）」点击「导出诊断包（脱敏）」，或执行 `diagnostics-export`。导出 JSON 包含版本、协议设置、健康状态摘要、最近健康事件、活跃连接节点（colo）、代理日志尾部与配置摘要；**自动剔除所有 token、`token=` 参数、Cookie 与长编码串**。
 
+## 内网自由访问（动态 HTTP 代理，v1.2.18）
+
+设计来源：`docs/lan-access-design.zh.md`（方案 B：单条固定 ingress + 宿主机动态代理）。因为 v1.2.10–v1.2.17 已被其它计划项占用，本功能按当前主线版本号发布为 **1.2.18**（接口与命令名称与文档一致）。
+
+- **原理**：公网侧只新增一条 `lan.<domain>`（如 `lan.donttemo.top`，挂在已授权 Zone 下）CNAME 与一条 ingress 指向宿主机本地动态代理 `dsh-lan-proxy.mjs`（默认 `127.0.0.1:63601`）。目标地址写在路径里：`https://lan.<domain>/http/<host>:<port>/<path>?__dsh_lan=<token>`，无需为每个内网服务建 DNS/ingress。
+- **安全（绑定 DSH 登录会话）**：
+  - `lan-link` 只在 `webServer` 的 `auth: "required"` 认证请求下、且 `peer` 为 `owner` 时签发（未带 Cookie 直接请求 HTTP 接口返回 401，不签发）。
+  - 令牌格式 `<expMs>.<sessionId>.<hmac>`（HMAC-SHA256，`timingSafeEqual` 校验，有效期 5–15 分钟）；宿主机内存态保存会话，宿主重启、`lan-token-rotate`、宿主重启、轮换密钥或 DSH 注销后立即失效（Cookie 会话复验缓存仅 3 秒；不绑定单条 HTTP 请求的临时 `peer.signal`）。
+  - 动态代理**每个请求**向插件仅监听 `127.0.0.1` 的环回验签通道核对签名与活体会话（环回端口写入 `lan-verify.json`，不经隧道暴露）。
+  - 提供 `/__dsh/enter?ticket=` 一次性票据（30 秒有效、单次使用）换取 `HttpOnly; Secure; SameSite=None` Cookie，减少令牌出现在地址栏与历史中。
+  - **只允许内网目标**：`127/8`、`10/8`、`172.16/12`、`192.168/16`、`169.254/16`（排除元数据 `169.254.169.254`）与 `::1`、`fc00::/7`、`fe80::/10`；域名在宿主机解析且**所有** IP 必须全为内网，公网 IP/域名一律返回 `403 external-target-not-allowed`。防环目标返回 `400 invalid-target`。
+- **`lan.<domain>` 不进可信域**：自动保证 `connection.trustedHosts` 与第三方插件 `trustedHosts` 中**不含** `lan.<domain>`，因此 `lan.<domain>` 上不存在 DSH 管理 API。
+- **请求/响应与 WebSocket**：剥离入站 Cookie、重写 Host 为上游 `host:port`、请求去 `accept-encoding`；HTML 注入 `<base>`、重写 `Location` 与 `Set-Cookie` Path、剥离 `X-Frame-Options` 与 CSP `frame-ancestors`；支持 WebSocket `101` 双向转发与 SSE 流式透传，上游多 IP（如 `localhost` 的 `::1`/`127.0.0.1`）自动连接回退。
+- **不冲突保护**：已有 `lan.<domain>` DNS 记录（非当前隧道 CNAME）或 ingress 指向其它服务时**告警且不覆盖**；主域名 ingress、`token`、`protocol` 不受影响；主域名变更时 `lan.<domain>` 随之更新，旧 DNS 记录不自动删除。
+- **自启**：`setup cf` 成功后自动追加这一步（幂等，失败仅告警不影响主入口）；开机自启脚本通过 `lan-proxy.enabled` 标记文件决定拉起主代理或同时拉起内网代理。
+
+| 命令 | 说明 |
+|---|---|
+| `lan-link <url> [minutes]` | 仅认证 owner 会话签发绑定令牌的访问链接（返回 `{ url, enterUrl, expiresAt, ... }`，`url` 可直接粘贴到侧边栏浏览器，`enterUrl` 换 Cookie 后打开） |
+| `lan-setup` | 幂等配置/修复 `lan.<domain>` 的 DNS CNAME、ingress（本地或远端）并启动内网代理 |
+| `lan-proxy-start` / `lan-proxy-stop` / `lan-proxy-restart` | 启停/重启宿主机动态代理（停止时关闭自启拉起标记） |
+| `lan-token-rotate` | 轮换本地签名密钥并吊销全部既有链接与票据 |
+| `lan-verify` | 仅环回验签通道内部使用，不对公网/普通调用开放 |
 ## 第三方插件 `trustedHosts` 同步（P0-补）
 
 - `setup` / `proxy-generate` / `dsh-trust-host` / `domain-primary` 会把所有公网域名同步到 DSH 的 `connection.trustedHosts`，并自动查找其它在配置 schema 中声明了 `trustedHosts` 数组字段的插件（如 `dsh-connect-workbuddy`），把域名追加进去（保留该插件原有配置字段），避免远程访问时插件数据接口报 `403 {"error":"host-not-trusted"}`。

@@ -25,6 +25,7 @@ $pkg | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $packageJson -Encodin
 # Install logon autostart entry.
 Copy-Item -LiteralPath (Join-Path $root 'start-tunnel.ps1') -Destination (Join-Path $runDir 'start-tunnel.ps1') -Force
 Copy-Item -LiteralPath (Join-Path $root 'dsh-origin-proxy.mjs') -Destination (Join-Path $runDir 'dsh-origin-proxy.mjs') -Force
+Copy-Item -LiteralPath (Join-Path $root 'dsh-lan-proxy.mjs') -Destination (Join-Path $runDir 'dsh-lan-proxy.mjs') -Force
 $launcher = Join-Path $runDir 'start-tunnel.ps1'
 $vbs = @(
     "' Launch the DSH dynamic origin proxy + Cloudflare Tunnel at logon."

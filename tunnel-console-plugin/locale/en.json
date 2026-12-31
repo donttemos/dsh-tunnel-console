@@ -248,6 +248,25 @@
     "domainPrimaryShort": "Primary",
     "domainSetPrimary": "Set primary",
     "diagExport": "Export diagnostics (redacted)",
-    "diagExported": "Redacted diagnostics JSON downloaded (no tokens included)"
+    "diagExported": "Redacted diagnostics JSON downloaded (no tokens included)",
+    "lanTitle": "LAN Free Access",
+    "lanSub": "Single lan.<domain> entry through a session-bound local HTTP proxy. Reach any private host reachable by this machine without extra DNS.",
+    "lanProxyRunning": "LAN proxy running",
+    "lanNotConfigured": "LAN entry not configured",
+    "lanPlaceholder": "http://127.0.0.1:3000 or 192.168.1.50:8080/admin",
+    "lanGenerateOpen": "Generate & open",
+    "lanCopy": "Copy link",
+    "lanCopied": "LAN access link copied",
+    "lanCopiedShort": "Copied",
+    "lanNeedInput": "Enter a private service URL first",
+    "lanGeneratedHint": "Link valid for {min} min, bound to your current DSH login session. Signing out or restarting the host revokes it.",
+    "lanPasteSidebarHint": "Paste the link into the DSH sidebar browser address bar, or click Generate & open to launch in a tab.",
+    "lanSetupBtn": "Configure lan entry",
+    "lanRestart": "Restart proxy",
+    "lanStart": "Start proxy",
+    "lanStop": "Stop proxy",
+    "lanRotate": "Rotate secret",
+    "lanRotateConfirm": "Rotate local LAN proxy signing secret? All existing LAN links and tickets will stop working immediately.",
+    "lanRisk": "Security: tokens are HMAC-signed and bound to your live DSH owner session, and targets are restricted to private IP ranges only (public targets return 403). Keep links private and consider adding Cloudflare Access."
   }
 }

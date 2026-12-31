@@ -1,6 +1,9 @@
 $ErrorActionPreference = 'SilentlyContinue'
 $runDir = Join-Path $env:USERPROFILE '.dsh\cloudflare-run'
 $proxyScript = Join-Path $runDir 'dsh-origin-proxy.mjs'
+$lanScript = Join-Path $runDir 'dsh-lan-proxy.mjs'
+$lanFlag = Join-Path $runDir 'lan-proxy.enabled'
+$lanPortFile = Join-Path $runDir 'lan-proxy-port.txt'
 $tokenFile = Join-Path $runDir 'tunnel.token'
 $protocolFile = Join-Path $runDir 'tunnel-protocol.txt'
 $bundledNode = Join-Path $env:USERPROFILE '.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
@@ -11,6 +14,14 @@ if (-not (Test-Path -LiteralPath $cfExe)) { $cfExe = 'C:\Program Files (x86)\clo
 if (-not (Test-Path -LiteralPath $cfExe)) { $cfExe = 'cloudflared' }
 $cfConfig = Join-Path $env:USERPROFILE '.cloudflared\config.yml'
 New-Item -ItemType Directory -Path $runDir -Force | Out-Null
+
+function Get-NodeExe {
+    if (Test-Path -LiteralPath $bundledNode) {
+        Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+        return $bundledNode
+    }
+    return 'node'
+}
 
 $protocol = 'http2'
 if (Test-Path -LiteralPath $protocolFile) {
@@ -25,23 +36,29 @@ if (Test-Path -LiteralPath $protocolFile) {
 }
 $env:TUNNEL_TRANSPORT_PROTOCOL = $protocol
 
-function Test-ProxyPort {
-    return [bool](Get-NetTCPConnection -State Listen -LocalPort $listenPort -ErrorAction SilentlyContinue |
-        Where-Object { $_.LocalAddress -eq '127.0.0.1' })
-}
-
-if (-not (Test-ProxyPort)) {
-    if (Test-Path -LiteralPath $bundledNode) {
-        $nodeExe = $bundledNode
-        Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-    } else {
-        $nodeExe = 'node'
-    }
+if (-not (Get-NetTCPConnection -State Listen -LocalPort $listenPort -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -eq '127.0.0.1' })) {
+    $nodeExe = Get-NodeExe
     Start-Process -FilePath $nodeExe -ArgumentList ('"' + $proxyScript + '"') -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $runDir 'proxy-out.log') `
         -RedirectStandardError (Join-Path $runDir 'proxy-err.log')
-    for ($i = 0; $i -lt 30 -and -not (Test-ProxyPort); $i++) {
+    for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Milliseconds 500
+        if (Get-NetTCPConnection -State Listen -LocalPort $listenPort -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -eq '127.0.0.1' }) { break }
+    }
+}
+
+if ((Test-Path -LiteralPath $lanFlag) -and (Test-Path -LiteralPath $lanScript)) {
+    $lanPort = 63601
+    if (Test-Path -LiteralPath $lanPortFile) {
+        $pVal = 0
+        if ([int]::TryParse((Get-Content -LiteralPath $lanPortFile -Raw).Trim(), [ref]$pVal) -and $pVal -ge 1024 -and $pVal -le 65535) { $lanPort = $pVal }
+    }
+    if (-not (Get-NetTCPConnection -State Listen -LocalPort $lanPort -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -eq '127.0.0.1' })) {
+        $nodeExe = Get-NodeExe
+        $env:DSH_LAN_PROXY_PORT = [string]$lanPort
+        Start-Process -FilePath $nodeExe -ArgumentList ('"' + $lanScript + '"') -WindowStyle Hidden `
+            -RedirectStandardOutput (Join-Path $runDir 'lan-proxy-out.log') `
+            -RedirectStandardError (Join-Path $runDir 'lan-proxy-err.log')
     }
 }
 

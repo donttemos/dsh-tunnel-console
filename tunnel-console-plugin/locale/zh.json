@@ -248,6 +248,25 @@
     "domainPrimaryShort": "主域名",
     "domainSetPrimary": "设为主域名",
     "diagExport": "导出诊断包（脱敏）",
-    "diagExported": "脱敏诊断包已下载（不含 token）"
+    "diagExported": "脱敏诊断包已下载（不含 token）",
+    "lanTitle": "内网自由访问",
+    "lanSub": "单条 lan.<domain> 入口配合宿主机动态代理，绑定当前登录会话即可访问宿主机可达的内网地址，无需逐个配置 DNS。",
+    "lanProxyRunning": "内网代理运行中",
+    "lanNotConfigured": "内网入口未配置",
+    "lanPlaceholder": "http://127.0.0.1:3000 或 192.168.1.50:8080/admin",
+    "lanGenerateOpen": "生成并打开",
+    "lanCopy": "复制链接",
+    "lanCopied": "内网访问链接已复制",
+    "lanCopiedShort": "已复制",
+    "lanNeedInput": "请先输入内网服务地址",
+    "lanGeneratedHint": "链接有效期 {min} 分钟，绑定当前 DSH 登录会话；退出登录或宿主重启后立即失效。",
+    "lanPasteSidebarHint": "可将上方链接粘贴到 DSH 侧边栏「浏览器」地址栏直接打开，或点「生成并打开」在新标签页打开。",
+    "lanSetupBtn": "配置/修复 lan 入口",
+    "lanRestart": "重启内网代理",
+    "lanStart": "启动内网代理",
+    "lanStop": "停止内网代理",
+    "lanRotate": "轮换密钥",
+    "lanRotateConfirm": "确认轮换内网代理签名密钥？所有已生成的内网链接与票据将立即失效。",
+    "lanRisk": "安全说明：令牌为 HMAC 签名并绑定当前存活的 DSH owner 会话，目标严格限制为内网 IP 网段（公网地址一律 403）。请勿外传链接，建议叠加 Cloudflare Access 保护。"
   }
 }

@@ -8,7 +8,7 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.17** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.18** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
 
 ## New users: one-click setup
 
@@ -73,6 +73,15 @@ Restart or reload the plugin and enable `dsh-tunnel-console` after installation.
 - **Automatic Cookie `Secure`**: when accessed from the outside over HTTPS (`CF-Visitor` or `X-Forwarded-Proto`), the local proxy adds `; Secure` to both `dsh_short` and upstream DSH `Set-Cookie` headers, preventing cookie leaks over accidental `http://` links. Plain local loopback HTTP is unaffected.
 - **Redacted diagnostics bundle**: click “Export diagnostics (redacted)” in Advanced / Runtime config, or run `diagnostics-export`. Exports a JSON containing version, protocol settings, health summary, recent health events, active-connection colos, proxy log tail and config summary with all tokens, `token=` params, cookies and long encoded strings stripped.
 
+## LAN free access (dynamic HTTP proxy, v1.2.18)
+
+Implements `docs/lan-access-design.zh.md` (Plan B: one fixed ingress + local dynamic proxy). Since v1.2.10–v1.2.17 were taken by other plan items, this ships as **1.2.18** with the exact command names from the spec.
+
+- **Design**: a single `lan.<domain>` CNAME and ingress rule pointing to local `dsh-lan-proxy.mjs` (default `127.0.0.1:63601`). Target URLs are encoded in the path: `https://lan.<domain>/http/<host>:<port>/<path>?__dsh_lan=<token>` — no per-service DNS.
+- **Session-bound security**: `lan-link` issues tokens only for authenticated `owner` peers (`auth: "required"`); HMAC-SHA256 tokens (5–15 min) are checked both locally with `timingSafeEqual` and per-request against the plugin's loopback-only verify channel (`127.0.0.1` ephemeral port in `lan-verify.json`) against live DSH session state. Host restart, token rotation or DSH logout invalidates links (3s cached live-cookie re-check via `connection.authentication`; independent of request-scoped `peer.signal`). One-time 30s tickets exchange for `HttpOnly; Secure; SameSite=None` cookies.
+- **Private-network only**: RFC1918 / loopback / link-local (excluding `169.254.169.254` metadata) and ULA/link-local IPv6. Hostnames must resolve entirely to private IPs; public targets get `403 external-target-not-allowed`, loop targets `400 invalid-target`. `lan.<domain>` is never added to `trustedHosts`.
+- **Rewriting & protocols**: strips inbound cookies, rewrites Host, injects `<base>` into HTML, rewrites `Location` and `Set-Cookie` Path, strips `X-Frame-Options` and CSP `frame-ancestors`; supports WebSocket upgrades and SSE streaming, with multi-IP connect failover.
+- **Non-destructive**: conflicting DNS records or non-matching ingress services are warned about and never overwritten. Autostart launcher starts both proxies when LAN proxy is enabled.
 ## Third-party plugin `trustedHosts` sync
 
 - `setup` / `proxy-generate` / `dsh-trust-host` / `domain-primary` sync public domains into DSH `connection.trustedHosts` and into other plugins that declare a `trustedHosts` array in their config schema (such as `dsh-connect-workbuddy`), preserving each plugin's existing settings — preventing `403 {"error":"host-not-trusted"}` on remote data endpoints.

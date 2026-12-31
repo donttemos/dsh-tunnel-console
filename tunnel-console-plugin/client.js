@@ -114,6 +114,25 @@ window.__ModuleLoader__.load({
     "hlSub": "Low-frequency active connection checks, protocol switching, self-healing and alerts.",
     "hlHealthy": "Healthy",
     "hlRecovering": "Connecting…",
+    "lanTitle": "LAN Free Access",
+    "lanSub": "Single lan.<domain> entry through a session-bound local HTTP proxy. Reach any private host reachable by this machine without extra DNS.",
+    "lanProxyRunning": "LAN proxy running",
+    "lanNotConfigured": "LAN entry not configured",
+    "lanPlaceholder": "http://127.0.0.1:3000 or 192.168.1.50:8080/admin",
+    "lanGenerateOpen": "Generate & open",
+    "lanCopy": "Copy link",
+    "lanCopied": "LAN access link copied",
+    "lanCopiedShort": "Copied",
+    "lanNeedInput": "Enter a private service URL first",
+    "lanGeneratedHint": "Link valid for {min} min, bound to your current DSH login session. Signing out or restarting the host revokes it.",
+    "lanPasteSidebarHint": "Paste the link into the DSH sidebar browser address bar, or click Generate & open to launch in a tab.",
+    "lanSetupBtn": "Configure lan entry",
+    "lanRestart": "Restart proxy",
+    "lanStart": "Start proxy",
+    "lanStop": "Stop proxy",
+    "lanRotate": "Rotate secret",
+    "lanRotateConfirm": "Rotate local LAN proxy signing secret? All existing LAN links and tickets will stop working immediately.",
+    "lanRisk": "Security: tokens are HMAC-signed and bound to your live DSH owner session, and targets are restricted to private IP ranges only (public targets return 403). Keep links private and consider adding Cloudflare Access.",
     "diagExport": "Export diagnostics (redacted)",
     "diagExported": "Redacted diagnostics JSON downloaded (no tokens included)",
     "domainPrimaryShort": "Primary",
@@ -397,6 +416,25 @@ window.__ModuleLoader__.load({
     "hlSub": "低频检测活跃边缘连接，支持协议切换、自愈与异常告警。",
     "hlHealthy": "运行健康",
     "hlRecovering": "重连中",
+    "lanTitle": "内网自由访问",
+    "lanSub": "单条 lan.<domain> 入口配合宿主机动态代理，绑定当前登录会话即可访问宿主机可达的内网地址，无需逐个配置 DNS。",
+    "lanProxyRunning": "内网代理运行中",
+    "lanNotConfigured": "内网入口未配置",
+    "lanPlaceholder": "http://127.0.0.1:3000 或 192.168.1.50:8080/admin",
+    "lanGenerateOpen": "生成并打开",
+    "lanCopy": "复制链接",
+    "lanCopied": "内网访问链接已复制",
+    "lanCopiedShort": "已复制",
+    "lanNeedInput": "请先输入内网服务地址",
+    "lanGeneratedHint": "链接有效期 {min} 分钟，绑定当前 DSH 登录会话；退出登录或宿主重启后立即失效。",
+    "lanPasteSidebarHint": "可将上方链接粘贴到 DSH 侧边栏「浏览器」地址栏直接打开，或点「生成并打开」在新标签页打开。",
+    "lanSetupBtn": "配置/修复 lan 入口",
+    "lanRestart": "重启内网代理",
+    "lanStart": "启动内网代理",
+    "lanStop": "停止内网代理",
+    "lanRotate": "轮换密钥",
+    "lanRotateConfirm": "确认轮换内网代理签名密钥？所有已生成的内网链接与票据将立即失效。",
+    "lanRisk": "安全说明：令牌为 HMAC 签名并绑定当前存活的 DSH owner 会话，目标严格限制为内网 IP 网段（公网地址一律 403）。请勿外传链接，建议叠加 Cloudflare Access 保护。",
     "diagExport": "导出诊断包（脱敏）",
     "diagExported": "脱敏诊断包已下载（不含 token）",
     "domainPrimaryShort": "主域名",
@@ -574,7 +612,8 @@ window.__ModuleLoader__.load({
         const controller = new AbortController()
         const timeoutMs = name === 'cf-update' || name === 'cf-install force' ? 120000
           : name === 'plugin-update' || name === 'proxy-generate' ? 60000
-            : name === 'protocol-switch' || name === 'tunnel-health-check' ? 30000 : 12000
+            : name === 'protocol-switch' || name === 'tunnel-health-check' || name === 'lan-link' ? 30000
+              : name === 'lan-setup' || name === 'lan-proxy-restart' ? 60000 : 12000
         const timer = setTimeout(() => controller.abort(), timeoutMs)
         try {
           const response = await fetch('/__tunnel-console/action', {
@@ -693,6 +732,96 @@ window.__ModuleLoader__.load({
         Array.isArray(status?.trustedHostsSync?.syncedPlugins) && status.trustedHostsSync.syncedPlugins.length
           ? h('div', { style: styles.hint }, `${t('syncedTrustedPlugins')}: ${status.trustedHostsSync.syncedPlugins.join(', ')}`)
           : null,
+      )
+    }
+
+    function LanAccessCard({ status, busy, onCallAction, t }) {
+      const lan = status?.lanProxy ?? {}
+      const [lanInput, setLanInput] = useState('')
+      const [minutes, setMinutes] = useState('10')
+      const [generated, setGenerated] = useState(null)
+      const [copied, setCopied] = useState(false)
+      const [hint, setHint] = useState('')
+
+      const generateAndOpen = async openWindow => {
+        const raw = String(lanInput || '').trim()
+        if (!raw) { setHint(t('lanNeedInput')); return }
+        const cleanInput = raw.replace(/\s+/g, '')
+        let blankWin = null
+        if (openWindow) {
+          try { blankWin = window.open('about:blank', '_blank') } catch {}
+        }
+        const text = await onCallAction(`lan-link ${cleanInput} ${minutes}`)
+        let data = null
+        try { data = JSON.parse(text) } catch {}
+        const link = data?.url || (String(text).startsWith('http') ? String(text).trim() : '')
+        const enterLink = data?.enterUrl || link
+        if (!link) { setHint(String(text || t('errorPrefix'))); if (blankWin) blankWin.close(); return }
+        setGenerated({ url: link, enterUrl: enterLink, minutes: data?.expiresInMinutes || minutes })
+        setCopied(false)
+        setHint(t('lanGeneratedHint', { min: data?.expiresInMinutes || minutes }))
+        if (openWindow) {
+          if (blankWin) { blankWin.location.href = enterLink }
+          else { try { window.open(enterLink, '_blank', 'noopener,noreferrer') } catch {} }
+        }
+      }
+
+      const copyLink = async () => {
+        if (!generated?.url) return
+        try {
+          await navigator.clipboard.writeText(generated.url)
+          setCopied(true)
+          setHint(t('lanCopied'))
+        } catch (error) {
+          setHint(t('errorPrefix') + (error?.message ?? String(error)))
+        }
+      }
+
+      return h('div', { style: styles.card },
+        h('div', { style: styles.cardHead },
+          h('div', null,
+            h('h3', { style: styles.title }, t('lanTitle')),
+            h('p', { style: styles.sub }, t('lanSub')),
+          ),
+          h('div', { style: styles.row },
+            h(Badge, { ok: Boolean(lan.running) }, lan.running ? `${t('lanProxyRunning')} · ${lan.port || ''}` : (lan.enabled ? t('svcStopped') : t('lanNotConfigured'))),
+          ),
+        ),
+        h('div', { style: { ...styles.row, gap: 8 } },
+          h('input', {
+            style: { ...styles.input, flex: 1, minWidth: 200 },
+            value: lanInput,
+            placeholder: t('lanPlaceholder'),
+            onChange: e => setLanInput(e.target.value),
+            onKeyDown: e => { if (e.key === 'Enter') void generateAndOpen(true) },
+          }),
+          h('select', {
+            value: minutes, onChange: e => setMinutes(e.target.value),
+            style: { ...styles.input, width: 'auto' },
+          },
+            ...['5', '10', '15'].map(m => h('option', { key: m, value: m }, `${m} min`)),
+          ),
+          h('button', { style: styles.button, disabled: !!busy, onClick: () => void generateAndOpen(true) }, t('lanGenerateOpen')),
+          h('button', { style: styles.ghost, disabled: !!busy || !generated?.url, onClick: () => void copyLink() }, copied ? t('lanCopiedShort') : t('lanCopy')),
+        ),
+        generated ? h('div', { style: { ...styles.text, marginTop: 8 } },
+          h('div', { style: { ...styles.mono, wordBreak: 'break-all', fontSize: 11 } }, generated.url),
+          h('div', { style: styles.hint }, t('lanPasteSidebarHint')),
+        ) : null,
+        h('div', { style: { ...styles.row, marginTop: 8 } },
+          h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onCallAction('lan-setup') }, t('lanSetupBtn')),
+          lan.running
+            ? h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onCallAction('lan-proxy-restart') }, t('lanRestart'))
+            : h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onCallAction('lan-proxy-start') }, t('lanStart')),
+          h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onCallAction('lan-proxy-stop') }, t('lanStop')),
+          h('button', {
+            style: styles.ghost, disabled: !!busy,
+            onClick: () => { if (window.confirm(t('lanRotateConfirm'))) void onCallAction('lan-token-rotate') },
+          }, t('lanRotate')),
+        ),
+        lan.hostname ? h('div', { style: styles.hint }, `lan 入口：${lan.hostname}（独立子域名，不占用 DSH 信任域）`) : null,
+        hint ? h('div', { style: styles.hint }, hint) : null,
+        h('div', { style: styles.hint }, t('lanRisk')),
       )
     }
 
@@ -1418,6 +1547,19 @@ window.__ModuleLoader__.load({
         h(SetupCard, {
           status, busy, provider: setupProvider, domain: setupDomain,
           onProviderChange: setSetupProvider, onDomainChange: setSetupDomain, onStart: startSetup, t,
+        }),
+        h(LanAccessCard, {
+          status,
+          busy,
+          t,
+          onCallAction: async action => {
+            const text = await call(ctx, sessionId, action, t)
+            if (!action.startsWith('lan-link')) {
+              await refresh(true)
+              if (text && !String(text).trim().startsWith('{')) setMessage(text)
+            }
+            return text ?? ''
+          },
         }),
         h(TunnelServicesCard, { status, busy, onAction: runServiceAction, t }),
         h(TunnelHealthCard, {
