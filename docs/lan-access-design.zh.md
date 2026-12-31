@@ -94,7 +94,7 @@ https://lan.<domain>/<http|https>/<host>:<port>/<path>?<query>&__dsh_lan=<token>
 - `<http|https>`：上游协议；省略端口时 `http` 默认 80、`https` 默认 443。
 - `<host>`：IPv4、主机名或域名；允许宿主机能解析/到达的地址（含回环、RFC1918、`.local`）。
 - `<path>`：上游原始路径，代理原样透传。
-- `__dsh_lan`：HMAC 令牌，转发给上游前从查询参数中删除。
+- `__dsh_lan`：绑定 DSH 已登录会话的 HMAC 令牌（正式版格式 `<expMs>.<sessionId>.<hmac>`，见 5.1），转发给上游前从查询参数中删除。
 
 示例：
 
@@ -116,13 +116,29 @@ https://lan.example.com/http/192.168.1.50:8080/admin/
 
 这是本功能最关键的部分：单个公网子域名可以代理宿主机任意内网地址，**必须有强鉴权**。
 
-### 5.1 HMAC 令牌
+### 5.1 固定宿主机验签：授权绑定 DSH 已登录会话（目标形态）
 
-- 密钥：首次运行生成 32 字节随机 hex，写入 `~/.dsh/dsh-lan-proxy-secret`，权限 0600；仅插件和宿主机进程可读。
-- 令牌格式：`<expMs>.<hmac_sha256_hex>`，其中 `hmac = HMAC_SHA256(secret, String(expMs))`。
-- 有效期：默认 30 分钟；`exp` 不得小于当前时间、不得大于当前时间 + 24 小时。
-- 校验使用 `timingSafeEqual` 防时序侧信道。
-- **不提供公网令牌签发端点**：签发由插件进程读取本地密钥直接完成（或仅在环回管理端口提供、且不经过隧道）。
+原型阶段使用的是「无状态 HMAC bearer token」（持有链接即可在有效期内访问）。**正式版要求收紧为：只有从 `dsh.<domain>` 登录的 DSH 远程会话才能使用 `lan.<domain>`**，即「固定宿主机验签」。
+
+实现要点：
+
+1. **签发端只信任 DSH 已认证请求**
+   - 令牌只能由插件的受认证动作接口 `lan-link` 签发（WebServer `auth: 'required'`，由 DSH `connection.authentication` 校验 owner `Peer`）。
+   - DSH 的 `connection.trustedHosts` 只包含 `dsh.<domain>`（与本机回环），**不包含 `lan.<domain>`**，因此 `lan.<domain>` 上不存在任何 DSH API；能调用 `lan-link` 的只有从 `dsh.<domain>` 进入并已登录的 owner 会话。
+2. **令牌绑定会话，而非仅绑定时间**
+   - 令牌格式：`<expMs>.<sessionId>.<hmac_sha256_hex>`，`hmac = HMAC_SHA256(secret, expMs + '|' + sessionId)`。
+   - 插件在签发时把 `sessionId → { peerId, authority, exp }` 记入**宿主机内存态活动表**（由 DSH 认证服务提供的 live Peer 身份建立）。
+   - 有效期缩短到 5–15 分钟，并可随 DSH 会话注销立即失效。
+3. **宿主机侧逐请求验签**
+   - `dsh-lan-proxy.mjs` 每次收到请求，先向插件的**仅环回验签通道**（不经隧道，go `127.0.0.1`）提交 `sessionId / exp / hmac`；
+   - 插件核对：HMAC 正确、未过期、**该 sessionId 仍是 DSH 当前有效的 owner 会话**（查询 `ctx.connection.authentication` / live Peer 状态），全部通过才放行转发。
+   - DSH 宿主重启、owner 退出登录或会话失效后，验签立即失败，旧链接全部 401。
+4. **可选 Cookie 化，避免链接长期外传**
+   - 通过 `https://lan.<domain>/__dsh/enter?ticket=<一次性票据>` 换取 `HttpOnly; Secure; SameSite=None` Cookie（作用域 `lan.<domain>`），后续请求凭 Cookie 验签；票据本身同样绑定会话且仅数秒有效。
+5. **不依赖 Referer / Origin 头**
+   - DSH 侧边栏浏览器 iframe 明确 `sends no referrer`（README L63），且 iframe GET 导航通常不带 `Origin`，因此**不能**用 `Referer`/`Origin` 判断来源是否为 `dsh.<domain>`；可靠做法是「签发端受 DSH 认证 + 宿主机侧按 live 会话验签」。
+
+密钥：首次运行生成 32 字节随机 hex，写入 `~/.dsh/dsh-lan-proxy-secret`，权限 0600；仅插件和宿主机进程可读。校验使用 `timingSafeEqual` 防时序侧信道。**不提供公网令牌签发端点**。
 
 ### 5.2 请求侧防护
 
@@ -192,7 +208,7 @@ https://lan.example.com/http/192.168.1.50:8080/admin/
 
 | 命令 | 作用 |
 |---|---|
-| `lan-link <url> [minutes]` | 规范化任意 `http(s)://<host>:<port>/<path>`，签发 HMAC 令牌，返回 `https://lan.<domain>/<scheme>/<hostport>/<path>?__dsh_lan=<token>` |
+| `lan-link <url> [minutes]` | **仅接受已认证 owner 会话调用**；规范化任意 `http(s)://<host>:<port>/<path>`，签发绑定该会话的 HMAC 令牌，返回 `https://lan.<domain>/<scheme>/<hostport>/<path>?__dsh_lan=<token>` |
 | `lan-proxy-start` / `lan-proxy-stop` / `lan-proxy-restart` | 控制宿主机动态代理 |
 | `lan-token-rotate` | 轮换本地密钥并使既有链接失效 |
 
@@ -263,9 +279,9 @@ https://lan.example.com/http/192.168.1.50:8080/admin/
 
 ### 9.2 后续演进
 
-1. 令牌绑定目标（`HMAC(exp|scheme|hostport)`），降低令牌泄露后的横向扫描风险。
+1. 令牌进一步绑定目标（`HMAC(exp|sessionId|scheme|hostport)`），降低同一会话令牌泄露后的横向扫描风险。
 2. 访问审计日志与令牌吊销列表。
-3. 可选 Cloudflare Access 一键接入。
+3. 可选 Cloudflare Access 一键接入，作为 DSH 会话验签之外的第二层保护。
 4. 常用内网地址收藏与快捷入口（仍由同一套动态代理承载）。
 
 ---
