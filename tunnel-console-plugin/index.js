@@ -156,9 +156,20 @@ function readCloudflareConfig() {
     domains,
     protocol: (scalars.protocol ?? '').replace(/^['"]|['"]$/g, ''),
     logfile: scalars.logfile ?? '',
+    hasToken: Boolean(String(scalars.token ?? '').trim()),
     credentialsFile,
     configExists: existsSync(file),
     credentialsExists: Boolean(credentialsFile) && existsSync(credentialsFile),
+  }
+}
+
+// Raw token line from config.yml — internal use only, never placed into status JSON.
+function readConfigFileToken() {
+  try {
+    const scalars = readYamlScalars(CF_CONFIG_PATH)
+    return String(scalars.token ?? '').trim()
+  } catch {
+    return ''
   }
 }
 
@@ -1264,11 +1275,24 @@ export function apply(ctx, config) {
     try {
       const record = await credentials.readRecord(MANAGED_TOKEN_KEY)
       const token = record?.payload?.token
-      if (typeof token !== 'string' || !token.trim()) return null
-      return decodeTunnelToken(token)
+      if (typeof token === 'string' && token.trim()) {
+        return { ...decodeTunnelToken(token), source: 'credential' }
+      }
     } catch {
-      return null
+      // Credential store unavailable — fall back to config.yml token below.
     }
+    // Stock / migrated machines often have `token:` written directly in config.yml
+    // without `tunnel:` or a DSH credential entry. Decode it so health monitoring,
+    // self-healing, and remote ingress alignment work on them too.
+    const configToken = readConfigFileToken()
+    if (configToken) {
+      try {
+        return { ...decodeTunnelToken(configToken), source: 'config' }
+      } catch {
+        return null
+      }
+    }
+    return null
   }
   const saveManagedTunnel = async token => {
     const info = decodeTunnelToken(token)
@@ -1309,7 +1333,12 @@ export function apply(ctx, config) {
   // startCloudflared in managed (token) mode when a managed tunnel token is stored.
   const startTunnel = async () => {
     const managed = await readManagedTunnel()
-    return startCloudflared(managed?.token ?? null, normalizeTunnelProtocol(config.tunnelProtocol))
+    const cfg = readCloudflareConfig()
+    // Prefer config.yml when present: cloudflared natively reads `token:` from it and
+    // keeps its local ingress/protocol settings intact.
+    const preferred = cfg.protocol ? normalizeTunnelProtocol(cfg.protocol) : normalizeTunnelProtocol(config.tunnelProtocol)
+    if (cfg.configExists) return startCloudflared(null, preferred)
+    return startCloudflared(managed?.token ?? null, preferred)
   }
 
   // Remote hostnames from the managed tunnel's Cloudflare ingress config. Cached so
@@ -1722,9 +1751,11 @@ export function apply(ctx, config) {
         proxy: cfProxy,
         tunnel: {
           ...cfTunnel,
+          tunnel: configRead.tunnel || managed?.tunnelId || cfTunnel.tunnel || '',
           hostname: primaryHostname,
           hostnames: effectiveHostnames,
           managed: Boolean(managed),
+          managedSource: managed?.source ?? '',
           managedTunnelId: managed?.tunnelId ?? '',
         },
         autostart: autostartState(),
@@ -1888,7 +1919,8 @@ export function apply(ctx, config) {
       const credentialsFile = join(CF_DIR, `${tunnelId}.json`)
       let wroteCredentials = false
       let wroteToken = false
-      if (!existsSync(credentialsFile)) {
+      const fromExistingConfig = managed.source === 'config' && existsSync(CF_CONFIG_PATH) && Boolean(readConfigFileToken())
+      if (!fromExistingConfig && !existsSync(credentialsFile)) {
         const payload = { AccountTag: managed.accountId, TunnelSecret: managed.secret, TunnelID: tunnelId }
         const temp = `${credentialsFile}.${process.pid}.tmp`
         writeFileSync(temp, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
@@ -1896,7 +1928,12 @@ export function apply(ctx, config) {
         wroteCredentials = true
         actions.push(`已从托管隧道 token 生成凭据 ${credentialsFile}`)
       }
-      const wroteConfig = writeLocalConfig(renderCloudflareConfig(tunnelId, credentialsFile, hostname, normalizeTunnelProtocol(config.tunnelProtocol)))
+      // Never rewrite a stock config.yml that already carries its own `token:`
+      // (preserve its token, local ingress mirror and protocol settings).
+      const wroteConfig = fromExistingConfig
+        ? false
+        : writeLocalConfig(renderCloudflareConfig(tunnelId, credentialsFile, hostname, normalizeTunnelProtocol(config.tunnelProtocol)))
+      if (fromExistingConfig) actions.push('已保留现有 config.yml（token、ingress、protocol 不改动）')
       // The generated logon launcher cannot read DSH's credential store, so keep a
       // local 0600 token file it can pass to `cloudflared tunnel run --token`.
       try {
@@ -2129,6 +2166,7 @@ export function apply(ctx, config) {
         const result = await handlers['proxy-generate']([])
         if (!isCurrent()) return
         if (result?.kind === 'error') throw new Error(result.text || 'Cloudflare 运行配置失败')
+        await savePluginConfig({ autoHeal: true }).catch(() => {})
         pendingSetup = null
         setSetupState({
           pending: false, step: 'done', message: `配置完成：https://${domain}`,
@@ -2165,6 +2203,7 @@ export function apply(ctx, config) {
       setAutostart(true)
       await ensureTrustedHosts([domain])
       await ensurePublicUrl(`https://${domain}`)
+      await savePluginConfig({ autoHeal: true }).catch(() => {})
       if (!isCurrent()) return
       pendingSetup = null
       setSetupState({
