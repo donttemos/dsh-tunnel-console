@@ -1,111 +1,142 @@
-# dsh-tunnel-console 开发计划
+# dsh-tunnel-console 开发计划（插件源码开发机交接版）
 
-> 基线版本：**v1.2.9**（2026-12-30 17:20 UTC 发布，npm latest，GitHub：`https://github.com/donttemos/dsh-tunnel-console`，MIT）
-> 整理时间：2026-12-31 10:01（Asia/Hong_Kong）
-> 说明：数据库一键创建为误发需求，不纳入本计划。
+> 基线版本：**v1.2.9**（npm latest，GitHub：`https://github.com/donttemos/dsh-tunnel-console`，MIT）
+> 目标读者：负责开发本插件的源码开发机；该机未执行过本次排障会话中的任何手工修复或测试
+> 配套文档：[内网自由访问开发文档](./lan-access-design.zh.md)、[历史根因档案](./fix-engineering-log.zh.md)
 
-## 一、现状基线（已实现，不再重复开发）
+## 0. 源码开发机起点与工作流
 
-基于当前安装版本 `C:\Users\Administrator\.dsh\profiles\desktop\node_modules\dsh-tunnel-console` 核对：
+### 0.1 仓库结构
 
-1. **新用户一键配置**：首页「一键配置」卡片 + `setup <cf|zn> <domain>`（`index.js` L2089 `runSetupTask`、L2198 `setup`；`client.js` L610 `SetupCard`）。先存域名、自动装 CLI、打开授权、后台 2s 轮询（5 分钟超时）、自动补齐隧道/DNS/ingress/`trustedHosts`/`publicUrl`/代理/隧道/开机自启。手工 Token 输入框已删除，令牌列表只读。
-2. **HTTP/2 默认与协议切换**：`renderCloudflareConfig()` 默认 `protocol: http2`（L320）；`protocol-switch <http2|quic|auto>`（L1107）、`tunnel-protocol.txt` 供启动脚本使用、`TUNNEL_TRANSPORT_PROTOCOL` 对 `--token` 模式生效。
-3. **隧道健康与自愈**：`runTunnelHealthCheck`（L1417）通过 Cloudflare API 读 `connections`（排除 `is_pending_reconnect`）与 `status`，5 分钟低频 + 缓存、60 秒重启宽限、连续 2 次异常自动重启、≥3 次回退协议（30 分钟限频）、告警与恢复事件；`autoheal-on/off`、`alert-clear`、`tunnel-health-check`。
-4. **登录与代理**：长令牌 / 5 位短令牌 / 设备配对三选一；升级后自动重启旧代理进程；动态端口跟随 `dsh-web-info.json`；ZeroNews 也有 `setup zn` 一键流程。
+```text
+dsh-tunnel-console/
+├── install.ps1                     # 本地开发安装：注册 link: 到 desktop profile + 开机自启
+├── start-tunnel.ps1                # 项目自带启动脚本（离线/开发场景）
+├── dsh-origin-proxy.mjs            # 项目自带源站代理（npm 包内为内嵌 base64）
+├── cloudflared.config.example.yml  # 配置示例
+├── dsh-tunnel.vbs                  # 开机自启 VBS
+├── README.md / README.zh.md        # 仓库总说明
+└── tunnel-console-plugin/          # npm 包源码
+    ├── package.json                # 开发态包名 @local/tunnel-console，version 1.2.9
+    ├── index.js                    # Host 半：命令、状态接口、CF API、内嵌脚本、健康检查
+    ├── client.js                   # Web Client 半：设置页/插件详情页卡片与 DICT
+    ├── cordis.patch.yml
+    ├── locale/{en,zh}.json
+    └── README.md / README.zh.md
+```
+
+注意开发态与发布态的包名差异：
+
+- 源码 `tunnel-console-plugin/package.json` 中 `"name": "@local/tunnel-console"`、`"private": true`、`dsh.client.inject: ["@local/tunnel-console"]`，供 `install.ps1` 以 `link:` 方式本地调试。
+- 发布到 npm 时为 `dsh-tunnel-console`、`inject: ["dsh-tunnel-console"]`。发布前需切换包名并去掉 `private`，同时同步两份 README 的版本号。
+
+### 0.2 本地开发调试循环
+
+1. `git clone https://github.com/donttemos/dsh-tunnel-console.git` 并切到 `main`。
+2. 在已安装 DSH Desktop 的开发机上执行 `.\install.ps1`：它把 `@local/tunnel-console` 以 `link:`<源码目录> 注册进 `~/.dsh/profiles/desktop/package.json` 的 `dependencies` 与 `dsh.profile.bundles`，并安装开机自启项。
+3. 修改 `tunnel-console-plugin/index.js` / `client.js` / `locale/*` 后，重启或重载 DSH 使 profile 重新加载。
+4. 通过插件详情页/设置页操作，或调用受认证接口 `/__tunnel-console/status`、`/__tunnel-console/action` 与 `/tunnel-console <action>` 验证。
+5. 所有验收用例在开发机**从零执行**，不依赖本次排障会话中任何已生成的配置、进程或测试数据。
+
+### 0.3 发布流程
+
+- 版本号递增（建议 `1.2.10`），同步 `tunnel-console-plugin/package.json`、根 `README.zh.md` / `README.md` 与 `tunnel-console-plugin/README*.md`。
+- 切换发布包名与 `inject`，`npm publish`；GitHub 打 tag `v1.2.10` 并写 Release 说明。
+- 保持无遥测；新增 API 调用仅访问用户已授权的 Cloudflare API。
+
+## 1. 基线能力（v1.2.9 已具备，无需重做）
+
+源码落点：`tunnel-console-plugin/index.js`（`runSetupTask`、`setup`、`ensureCloudflareRuntime`、`syncDshPublic`、`runTunnelHealthCheck`、`setTunnelProtocol`、`status`）与 `client.js`（`SetupCard`、`TunnelServicesCard`、`Section`）。
+
+1. **新用户一键配置**：首页「一键配置」/ `setup <cf|zn> <domain>`；先存域名、自动装 CLI、打开授权、后台 2 秒轮询（5 分钟超时）、串起隧道接管/创建、凭据与 `config.yml`、DNS、远端 ingress 对齐、`trustedHosts/publicUrl`、代理与隧道启动、开机自启。
+2. **HTTP/2 默认与协议切换**：`renderCloudflareConfig()` 默认 `protocol: http2`；`protocol-switch <http2|quic|auto>`；`tunnel-protocol.txt` 供启动脚本使用；`TUNNEL_TRANSPORT_PROTOCOL` 对 token 模式生效。
+3. **隧道健康与自愈**：`runTunnelHealthCheck` 读 Cloudflare API 的 `connections`（排除 `is_pending_reconnect`）与 `status`；5 分钟低频 + 缓存、60 秒重启宽限、连续 2 次异常重启、≥3 次回退协议（30 分钟限频）；`autoheal-on/off`、`alert-clear`、`tunnel-health-check`。
+4. **登录与代理**：长令牌 / 5 位短令牌 / 设备配对三选一；升级后自动重启旧代理；动态端口跟随 `dsh-web-info.json`；`setup zn` 一键流程。
 5. **界面**：默认 6 张核心卡片，其余折叠在「高级 / 诊断」。
 
-### 当前机器的真实现状（用于验证 P0）
+## 2. 开发优先级、源码落点与验收用例
 
-- `cloudflared` 运行中，`config.yml` 含 `protocol: http2` + `token:` + `ingress:`，隧道 `<tunnel-name>` 有 4 条活跃连接，开机自启已启用。
-- 但 `status.health` 为 `unknown`：`apiError = 未找到隧道配置或托管 token`，`tunnel.tunnel = ""`，`tunnel.managed = false`，`health.autoHeal = false`。
-- 原因：该配置是早先手工写的 token + ingress，没有 `tunnel:` 字段，token 未纳入 DSH 凭据库，而健康检查只认 `managed?.tunnelId || cfg.tunnel`（L1425）。**健康监控与自愈在这台存量机器上尚未真正接管。**
+### P0：让「存量 token 配置」纳入健康监控与自愈
 
-## 二、开发优先级
+**背景**：除插件自动生成的配置外，还存在用户手工在 `~/.cloudflared/config.yml` 写 `token:` + `ingress:` 的存量机器；它无 `tunnel:` 字段、token 未进 DSH 凭据库，而 `1.2.9` 健康检查只认 `managed?.tunnelId || cfg.tunnel`（`runTunnelHealthCheck`），导致隧道有活跃连接但 `health.state = unknown`、`autoHeal` 不生效。
 
-### P0：存量 token 配置迁移，纳入健康监控与自愈
+**源码落点**：`tunnel-console-plugin/index.js` 的 `readCloudflareConfig()`、`readManagedTunnel()`、`runTunnelHealthCheck()`、`startTunnel()`。
 
-**目标**：让从旧版本手工配置升级上来的机器，也能被 1.2.9 的 `health` / `autoheal` 正确监控，不再出现「隧道有连接但面板 unknown」。
+**实现要求**：
+- 当 `config.yml` 含 `token:` 且 `tunnel:` 为空时，解码 token 得到 `accountId / tunnelId / secret`，生成等价 managed 对象供健康检查、状态与启动/停止使用；不改动用户原有 `config.yml` 与 ingress。
+- 或在健康检查中增加「纯 token 模式」分支，通过 `cert.pem` 的 API token 查询 tunnel ID 与连接数，纳入同一套 `setHealthState` / 告警 / 自愈逻辑。
+- 讨论 `autoHeal` 默认值：一键配置成功后是否默认 `true`（并提供显式关闭入口）；保留 60s 宽限与 30 分钟协议回退限频。
 
-**方案**（在 `index.js`）：
-- 扩展 `readCloudflareConfig()` / `readManagedTunnel()`：当 `config.yml` 含 `token:` 且 `tunnel:` 为空时，解码该 token（`decodeTunnelToken` L222，得到 `accountId / tunnelId / secret`），生成等价的 managed 对象供 `runTunnelHealthCheck`、`status`、`startTunnel` 使用；不改动用户原有 `config.yml` 与 ingress。
-- 或在 `runTunnelHealthCheck()` L1425 中增加「纯 token 模式」分支：通过 `cert.pem` 的 API token 调 Cloudflare API 查 tunnel ID 与连接数，纳入同一套 `setHealthState` / 告警 / 自愈逻辑。
-- 讨论 `autoHeal` 默认值：一键配置成功后是否默认 `true`（并提供显式关闭入口）；弱网下需保留 60s 宽限与 30 分钟协议回退限频。
+**验收用例**（开发机执行）：
+1. 用 `setup` 完成首次配置；备份 `config.yml`，改写为仅含 `no-autoupdate`、`protocol: http2`、`token`、`ingress` 的形式（无 `tunnel:` 字段、无 managed token 凭据）。
+2. 重载插件后查 `/__tunnel-console/status?force=1`：期望 `health.state = healthy`、`activeConnections > 0`、`apiAvailable = true`、`tunnel.tunnel` 非空。
+3. 执行 `autoheal-on`，手动停止 `cloudflared`，期望连续检测后自动重启并恢复 healthy。
+4. 确认原 `config.yml` 的 token、ingress、`protocol: http2` 均未被破坏。
 
-**验收**：
-- 在这台机器上 `status.health.state = healthy`，`activeConnections > 0`，`tunnel.tunnel` 非空，`apiAvailable = true`；
-- `autoheal-on` 后，手动停掉 `cloudflared`，连续检测后能自动重启并恢复 healthy；
-- 原 `config.yml` 的 token、ingress、`protocol: http2` 均不被破坏。
+### P0-补：自动同步第三方插件级 `trustedHosts`
+
+**背景**：DSH 宿主 `connection.trustedHosts` 通过反向代理准入 Host/Origin，但部分第三方插件（如 `dsh-connect-workbuddy` 的 `trustedHosts` 配置，默认 `[]`）声明了**独立的**同名门禁，不继承宿主配置。一键配置后主界面可用，但这些插件的公网数据接口返回 `403 {"error":"host-not-trusted"}`（本机 `127.0.0.1` 则为 200）。
+
+**源码落点**：`tunnel-console-plugin/index.js` 的 `syncDshPublic()`、`ensureTrustedHosts()`、`status()`；`client.js` 的 `SetupCard` 进度展示。
+
+**实现要求**：
+- 除 `connection` 外，遍历 `configEditor.configuration()` 中其它声明了 `trustedHosts` 且为数组/Volatile 的条目，把公网域名追加进去；对不含该字段的插件不动。
+- 在 `status.health` 或 `setup` 结果中列出「已同步 trustedHosts 的插件」，失败项给出明确提示。
+
+**验收用例**：
+1. 开发机 profile 同时安装 `dsh-tunnel-console` 与 `dsh-connect-workbuddy`，执行 `setup cf <domain>`。
+2. 经公网 Host/Origin 请求 `/plugins/dsh-connect-workbuddy/usage?region=cn`：期望 200 且返回额度数据，而非 403 `host-not-trusted`。
+3. 手工移除 WorkBuddy 的 `trustedHosts` 条目后再次 `setup`：期望自动补回。
+4. 未声明 `trustedHosts` 的插件不受影响。
+
+### P0-补2：内网自由访问（单条 ingress + 宿主机动态代理）
+
+**背景与完整设计**：见独立文档 [内网自由访问开发文档](./lan-access-design.zh.md)。要点：
+
+- Web profile 的 DSH 内置浏览器是远程浏览器内的 iframe，不代理请求；直接输内网地址解析在远程客户端。
+- 不采用「每服务一条 ingress + DNS」的有限映射，而采用**单条固定 `lan.<domain>` ingress + 宿主机动态代理**，目标地址写在 URL 路径里，自由访问宿主机可达的任意 `http(s)://<host>:<port>/<path>`。
+- **安全约束**：固定宿主机验签，授权绑定 DSH 已登录 owner 会话（`dsh.<domain>`），不允许无状态 bearer 链接长期外传；`lan.<domain>` 不进入 `connection.trustedHosts`。
+
+**源码落点**：`tunnel-console-plugin/index.js`（新增 `EMBEDDED_LAN_PROXY_SCRIPT`、`LAN_PROXY_ASSET_PATH`、`lan-link`/`lan-verify` 等 handler、`setup` 追加 lan 域名编排、`status.lanProxy`）、`tunnel-console-plugin/client.js`（新增「内网自由访问」卡片与 DICT）、`tunnel-console-plugin/locale/{en,zh}.json`、根 `start-tunnel.ps1`（同时拉起两个代理）。
+
+**验收用例**：按 [内网自由访问开发文档](./lan-access-design.zh.md) 第 8 节逐项执行。
 
 ### P1：分离「隧道健康」与「本机入口可达性」
 
-**目标**：区分「Cloudflare 隧道在线」和「本机到边缘 IP 可达」，避免本机运营商路由异常（如本机到 `<cf-edge-ip>` 超时而隧道 4 连接正常）被误判成隧道故障、引发无意义重启。
+**目标**：区分「Cloudflare 隧道在线」和「本机到边缘 IP 可达」，避免本机运营商路由异常被误判成隧道故障、引发无意义重启。
 
-**方案**：
-- 在 `status.health` 增加 `localEntryReachable` / `localEntryError` 轻量字段：定时用短超时的本地探针检测 `https://<主域名>` 或边缘连通性，结果与 `state` 分离展示；
-- 前端健康卡片区分展示「隧道侧正常 / 本机访问异常」，并提示可能是本地网络或 DNS 解析到不可达边缘 IP。
+**源码落点**：`tunnel-console-plugin/index.js` 的 `runTunnelHealthCheck()`、`status()`；`client.js` 的 `TunnelServicesCard` 健康卡片。
 
-**验收**：当前这台机器显示隧道 healthy，同时给出「本机入口不可达（网络路由）」提示，且不触发自愈重启。
+**实现要求**：在 `status.health` 增加 `localEntryReachable` / `localEntryError` 轻量字段，短超时探测主域名入口，结果与 `state` 分开展示，不参与自愈重启判定。
+
+**验收用例**：构造隧道活跃连接正常但本机无法访问公网入口的环境，期望面板显示「隧道侧正常 / 本机入口不可达」且不触发隧道重启。
 
 ### P2：ZeroNews 状态与健康能力对齐
 
-**目标**：`setup zn` 已一键化，但健康检测、状态展示、自愈主要是 Cloudflare 专属；补齐或明确标注差异。
+**目标**：`setup zn` 已一键化，但健康检测、协议切换、自愈主要是 Cloudflare 专属；补齐或明确标注平台差异。
 
-**方案**：调研 `zeronews status --json` 可提供的连接/登录字段；若可用，接入 `status.health` 的统一状态与告警；若不可用，在界面显式标注「ZeroNews 仅支持登录/进程状态」，避免误导。
-
-**验收**：选择 ZeroNews 时，界面展示的能力与实际支持一致，不出现虚假的「自愈」开关。
+**实现要求**：调研 `zeronews status --json` 可提供的登录/连接字段；可用则接入统一状态与告警，不可用则在界面显式标注「ZeroNews 仅支持登录/进程状态」，不展示虚假自愈开关。
 
 ### P3：多域名策略明确化
 
-**目标**：`domains` 支持多条、远端 ingress 对齐会保留其它 hostname，但 `status.tunnel.hostname = effectiveHostnames[0]`，`publicUrl` 只设一个。明确多域名行为。
+**目标**：`domains` 支持多条、远端 ingress 保留其它 hostname 规则，但 `status.tunnel.hostname = effectiveHostnames[0]`、`publicUrl` 只设一个。明确主域名规则。
 
-**方案**：定义主域名选择规则（首个 cf https 映射，或用户显式指定）；`trustedHosts` 合并全部域名，`publicUrl` 绑定主域名；文档写明多域名时自愈/告警按哪个隧道计算。
-
-**验收**：配置两个 Cloudflare 域名后，两个都在 `trustedHosts` 与 ingress 中生效，`publicUrl` 与首页公网入口指向同一个主域名。
+**实现要求**：定义主域名选择规则（首个 cf https 映射或用户显式指定）；`trustedHosts` 合并全部域名，`publicUrl` 绑定主域名；文档写明多域名时自愈/告警按哪个隧道计算。
 
 ### P4：安全加固与自助诊断
 
-- **Cookie `Secure`**：本机代理以 HTTP 回源、外层 Cloudflare 提供 HTTPS；依据 `CF-Visitor` / `X-Forwarded-Proto` 在代理层给 `dsh_short` 与登录 Cookie 补 `Secure`，降低误用 `http://` 时的泄露面。
-- **诊断包**：新增只读诊断命令/按钮，导出脱敏后的最近健康事件、当前协议、活跃连接 colo、代理日志尾部、配置摘要（不含 token），便于用户报障。
+- **Cookie `Secure`**：依据 `CF-Visitor` / `X-Forwarded-Proto` 在代理层给相关 Cookie 补 `Secure`，降低误用 `http://` 时的泄露面。
+- **诊断包**：新增只读命令/按钮，导出脱敏后的最近健康事件、当前协议、活跃连接 colo、代理日志尾部、配置摘要（不含 token）。
 
-### P0-补：自动同步第三方插件级 `trustedHosts`（远程访问插件数据空白的直接原因）
+## 3. 非目标（本轮不做）
 
-**现象（2026-12-31 实测）**：通过公网 `https://dsh.example.com` 远程访问 DSH 时，主界面可用，但 `dsh-connect-workbuddy` 的额度/账户接口返回 `403 {"error":"host-not-trusted"}`（`GET /plugins/dsh-connect-workbuddy/usage?region=cn`、`/account-credits`）。本机 `127.0.0.1` 访问同一接口返回 200。
-
-**根因**：DSH 宿主 `connection.trustedHosts` 已包含 `dsh.example.com`，但 `dsh-connect-workbuddy` 在 `lib/index.js` L19500 自己声明了独立的 `trustedHosts: asVolatile(z.array(z.string()).default([]))` 门禁（检查 Host 与 Origin），默认空数组；`dsh-tunnel-console` 的 `setup` / `domain-add` / `syncDshPublic` 只写宿主 `connection.trustedHosts`，不会写第三方插件的同名配置。已在 profile `cordis.patch.yml` 的 `dsh-connect-workbuddy.config.trustedHosts` 加入 `dsh.example.com` 后立即生效（Volatile，无需重载）。
-
-**目标**：新用户一键配置后，不只 DSH 外壳可用，**所有已安装插件的公网数据接口都能正常读取**。
-
-**方案**：在 `syncDshPublic()` / `ensureTrustedHosts()` 中，除 `connection` 外，遍历 `configEditor.configuration()` 中其它声明了 `trustedHosts` 且为数组/Volatile 的条目，把公网域名追加进去；对不含该字段的插件不动。同时在 `status.health` 或 setup 结果里列出「已同步 trustedHosts 的插件」，失败项给出明确提示。
-
-**验收**：
-- 新装 `dsh-tunnel-console` + `dsh-connect-workbuddy`，跑 `setup cf <domain>` 后，经公网 Host/Origin 请求 `/plugins/dsh-connect-workbuddy/usage` 返回 200（含额度数据）；
-- 手工移除 WorkBuddy `trustedHosts` 后再次 `setup`，能自动补回；
-- 不影响未声明 `trustedHosts` 的插件（如 `@suifei/dsh-ai-team`、`@nanmicoder/dsh-agent-teams`，经实测其 `/ai-team/api/bootstrap`、`/ai-team/api/teams`、SSE 事件流与 `/plugins/dsh-agent-teams/models` 在公网 Host/Origin 下均返回 200）。
-
-### P0-补2：内网服务映射（远程 DSH 内置浏览器访问宿主机内网地址）
-
-**现象**：远程 DSH 右侧「浏览器」输入宿主机内网地址（如 `http://<host-lan-ip>:<port>`）打不开。
-
-**根因**：Web profile 的侧边栏浏览器是远程用户浏览器内的 iframe，不代理请求；README 明确写明 “The package does not proxy or probe remote pages”。因此内网地址解析在远程客户端，且 HTTPS 页面还会拦截 HTTP 混合内容与 private-network 请求。Desktop 的 `<webview>` 跑在宿主机上所以正常。
-
-**方案（已在 2026-12-31 原型验证通过，待并入 1.2.10）**：不做「每服务一条 ingress」，改为**单条固定规则 + 宿主机动态代理**：
-
-- 仅新增一个子域名 `<lan-sub>.<domain>` 的 DNS CNAME 与远端 ingress（`→ http://127.0.0.1:<lan-proxy-port>`），保留现有 DSH 入口规则与兜底 404。
-- 内置第二个运行脚本 `dsh-lan-proxy.mjs`（与 `dsh-origin-proxy.mjs` 同机制生成/自启），监听 `127.0.0.1:<lan-proxy-port>`，按 URL 路径 `/<http|https>/<host>:<port>/<path>` 动态转发到宿主机可到达的任意内网地址。
-- 代理负责：HTML `<base>` 注入、`Location` / `Set-Cookie Path` 重写、剥离 `X-Frame-Options` / CSP `frame-ancestors`、WebSocket `upgrade`、HTTPS 上游自签证书可选放行、自身与 DSH 域名防环。
-- 安全：由插件读取本地密钥签发 30 分钟 HMAC 令牌附在 URL（`?__dsh_lan=<token>`），代理校验签名与有效期；**不提供公网令牌签发端点**。可选叠加 Cloudflare Access。
-- 界面：输入任意 `http(s)://<host>:<port>/<path>`，一键生成带令牌的公网链接并可直接用侧边栏浏览器打开；支持填写内网 IP、域名与端口，不做固定服务登记。
-
-**验收**：远程侧边栏浏览器打开签发链接显示目标内网页面（原型已实测 `LAN PROXY OK` 与相对链接）；相对资源、重定向、Cookie、WebSocket 均正常；不影响 DSH 主入口的 ingress 与自愈。
-
-## 三、非目标（本轮不做）
-
-- 数据库一键创建（误发需求）。
+- 数据库一键创建（不属于本插件职责）。
 - 重做一键配置向导、HTTP/2 默认、短令牌/长令牌/配对三选一、代理脚本内嵌——v1.2.9 已完成。
-- 跨平台（macOS / Linux）支持：当前启动器为 PowerShell/VBS，仍以 Windows 为主。
+- 跨平台（macOS / Linux）：启动器为 PowerShell/VBS，仍以 Windows 为主。
+- 任意 TCP/UDP 端口穿透：内网自由访问是 HTTP(S) 反向代理，非 VPN；非 HTTP 服务仍走 Cloudflare Tunnel / WARP 或专用通道。
 
-## 四、发布与验证纪律
+## 4. 发布与验证纪律
 
-- 每完成一个 P 项，版本号递增并同步 `README.md` / `README.zh.md` 与 GitHub Release 说明。
-- 每次改动至少验证：全新 profile 跑 `setup` 主流程；存量 `config.yml` 升级不丢 token/ingress/protocol；`status` / `tunnel-health-check` / `protocol-switch` / `autoheal-on` 行为符合验收。
+- 每完成一个 P 项，版本号递增并同步两份 README 与 GitHub Release 说明。
+- 每次改动至少验证：全新 profile 跑 `setup` 主流程；存量 `config.yml` 升级不丢 token/ingress/protocol；`status` / `tunnel-health-check` / `protocol-switch` / `autoheal-on` / `lan-link` 行为符合验收用例。
 - 保持无遥测；任何新增 API 调用仅访问用户已授权的 Cloudflare API。
