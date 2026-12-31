@@ -8,7 +8,7 @@
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-**当前版本：1.2.16**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+**当前版本：1.2.17**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
 
 ## 新用户：一键配置
 
@@ -72,6 +72,12 @@ pnpm add dsh-tunnel-console
 
 - **Cookie `Secure` 自动补齐**：外层经 Cloudflare HTTPS 访问（识别 `CF-Visitor` 或 `X-Forwarded-Proto`）时，本机代理会给短令牌 Cookie `dsh_short` 以及上游 DSH 下发的 `Set-Cookie` 自动补上 `; Secure`，防止误用 `http://` 导致 Cookie 泄露；本机纯 HTTP 回环访问不受影响。
 - **脱敏诊断包导出**：在「高级 / 诊断」→「运行配置（诊断）」点击「导出诊断包（脱敏）」，或执行 `diagnostics-export`。导出 JSON 包含版本、协议设置、健康状态摘要、最近健康事件、活跃连接节点（colo）、代理日志尾部与配置摘要；**自动剔除所有 token、`token=` 参数、Cookie 与长编码串**。
+
+## 第三方插件 `trustedHosts` 同步（P0-补）
+
+- `setup` / `proxy-generate` / `dsh-trust-host` / `domain-primary` 会把所有公网域名同步到 DSH 的 `connection.trustedHosts`，并自动查找其它在配置 schema 中声明了 `trustedHosts` 数组字段的插件（如 `dsh-connect-workbuddy`），把域名追加进去（保留该插件原有配置字段），避免远程访问时插件数据接口报 `403 {"error":"host-not-trusted"}`。
+- **不改动未声明该字段的插件**：只有插件自身配置声明了 `trustedHosts`（从运行时 `effectiveConfig` / 显式配置判断）才写入；未声明该字段的插件完全不动。
+- 同步过的插件列表在 `status.trustedHostsSync.syncedPlugins` 返回，并显示在首页一键配置卡片下方；写入失败项在 `status.trustedHostsSync.pluginErrors` 给出原因。
 
 ## 多域名策略（P3）
 

@@ -268,28 +268,6 @@ function bareAuthority(input) {
   return value
 }
 
-function schemaShapeFields(schema, depth = 0, seen = new Set()) {
-  const out = new Set()
-  if (!schema || depth > 4 || typeof schema !== 'object' || seen.has(schema)) return out
-  seen.add(schema)
-  try {
-    const def = schema._zod?.def ?? schema._def ?? schema.def ?? null
-    let shape = schema.shape ?? (def && typeof def.shape === 'function' ? def.shape() : def?.shape) ?? null
-    if (typeof shape === 'function') shape = shape()
-    if (shape && typeof shape === 'object' && !Array.isArray(shape)) {
-      for (const key of Object.keys(shape)) out.add(key)
-    }
-    for (const key of ['innerType', 'out', 'in', 'schema', 'type']) {
-      const inner = def?.[key] ?? schema[key]
-      if (inner && typeof inner === 'object') for (const f of schemaShapeFields(inner, depth + 1, seen)) out.add(f)
-    }
-    if (Array.isArray(schema.options)) {
-      for (const opt of schema.options) for (const f of schemaShapeFields(opt, depth + 1, seen)) out.add(f)
-    }
-  } catch {}
-  return out
-}
-
 function isValidSetupDomain(value) {
   return /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value)
 }
@@ -1309,29 +1287,41 @@ export function apply(ctx, config) {
     // that do not declare an array `trustedHosts` are left untouched.
     const syncedPlugins = []
     const pluginErrors = []
-    let candidates = []
+    // Call configuration() ONCE — each call re-reads and composes profile YAML.
+    let configRows = []
     try {
       if (typeof configEditor.configuration === 'function') {
-        candidates = configEditor.configuration().map(item => item.entry)
+        configRows = configEditor.configuration()
       } else {
-        candidates = configEditor.entries()
+        configRows = configEditor.entries().map(entry => ({ entry }))
       }
     } catch {}
+    const effectiveById = new Map()
+    for (const item of configRows) {
+      const row = item?.entry
+      if (!row?.options?.id) continue
+      effectiveById.set(row.options.id, { ...(item.inherited ?? {}), ...(item.override ?? {}) })
+    }
+    const candidates = configRows.map(item => item.entry).filter(Boolean)
     for (const row of candidates) {
       const id = String(row?.options?.id ?? '')
       const name = String(row?.options?.name ?? '')
       if (!id || id === 'connection' || name === '@deepseek-ai/dsh-client-connection' || row === entry) continue
       if (id === 'tunnel-console' || name === '@local/tunnel-console' || name === 'dsh-tunnel-console') continue
-      const effective = effectiveConfigOf(row)
-      // Detect schema-declared `trustedHosts` via the resolved fiber config (which
-      // includes zod defaults like `[]`) or raw config; inherited/override alone do
-      // not contain schema defaults on Cordis entries.
-      const resolved = row?.fiber?.effectiveConfig ?? null
-      const declaredInSchema = Array.isArray(resolved?.trustedHosts)
-        || (Object.prototype.hasOwnProperty.call(effective, 'trustedHosts') && Array.isArray(effective.trustedHosts))
-        || schemaShapeFields(row?.fiber?.runtime?.Config ?? row?.schema).has('trustedHosts')
+      const effective = effectiveById.get(id) ?? effectiveConfigOf(row)
+      // Same accessor DSH uses in inspect-config.js (`entry.fiber.runtime?.Config`).
+      const fiber = row?.fiber ?? null
+      const resolved = fiber?.effectiveConfig ?? null
+      // `entry.fiber.effectiveConfig` is the resolved config with schema defaults
+      // applied; a declared `trustedHosts` field always exists there (often as a
+      // Volatile ref for array fields), while plugins without it never have the key.
+      const unwrapArray = v => Array.isArray(v) ? v : (v && typeof v === 'object' && Array.isArray(v.value) ? v.value : (v && typeof v === 'object' && Array.isArray(v.current) ? v.current : []))
+      const declaredInSchema = Boolean(
+        (resolved && typeof resolved === 'object' && Object.prototype.hasOwnProperty.call(resolved, 'trustedHosts'))
+        || (Object.prototype.hasOwnProperty.call(effective, 'trustedHosts') && Array.isArray(effective.trustedHosts)),
+      )
       if (!declaredInSchema) continue
-      const existing = Array.isArray(effective.trustedHosts) ? effective.trustedHosts : (Array.isArray(resolved?.trustedHosts) ? resolved.trustedHosts : [])
+      const existing = effective.trustedHosts !== undefined ? unwrapArray(effective.trustedHosts) : unwrapArray(resolved?.trustedHosts)
       const next = [...new Set([...existing, ...hosts])]
       if (next.length === existing.length) continue
       try {
@@ -1342,13 +1332,14 @@ export function apply(ctx, config) {
         }
         if (row?.fiber || typeof configEditor.editRow !== 'function') await configEditor.edit(row, changeFn)
         else await configEditor.editRow(row, changeFn)
+        effectiveById.set(id, { ...effective, trustedHosts: next })
         syncedPlugins.push(id)
         changed = true
       } catch (editError) {
         pluginErrors.push(`${id}: ${editError?.message ?? String(editError)}`)
       }
     }
-    lastTrustedHostSync = { hosts, syncedPlugins, pluginErrors, at: Date.now() }
+    lastTrustedHostSync = { hosts, syncedPlugins, pluginErrors, candidateCount: candidates.length, at: Date.now() }
     return { changed, hosts, syncedPlugins, pluginErrors, ...(error ? { error } : {}) }
   }
 

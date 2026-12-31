@@ -8,7 +8,7 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.16** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.17** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
 
 ## New users: one-click setup
 
@@ -72,6 +72,12 @@ Restart or reload the plugin and enable `dsh-tunnel-console` after installation.
 
 - **Automatic Cookie `Secure`**: when accessed from the outside over HTTPS (`CF-Visitor` or `X-Forwarded-Proto`), the local proxy adds `; Secure` to both `dsh_short` and upstream DSH `Set-Cookie` headers, preventing cookie leaks over accidental `http://` links. Plain local loopback HTTP is unaffected.
 - **Redacted diagnostics bundle**: click “Export diagnostics (redacted)” in Advanced / Runtime config, or run `diagnostics-export`. Exports a JSON containing version, protocol settings, health summary, recent health events, active-connection colos, proxy log tail and config summary with all tokens, `token=` params, cookies and long encoded strings stripped.
+
+## Third-party plugin `trustedHosts` sync
+
+- `setup` / `proxy-generate` / `dsh-trust-host` / `domain-primary` sync public domains into DSH `connection.trustedHosts` and into other plugins that declare a `trustedHosts` array in their config schema (such as `dsh-connect-workbuddy`), preserving each plugin's existing settings — preventing `403 {"error":"host-not-trusted"}` on remote data endpoints.
+- **Plugins without `trustedHosts` are untouched**: detection checks the runtime resolved config (`effectiveConfig`) and explicit config for the declared field; plugins that do not declare it are never written.
+- Synced plugin ids are returned in `status.trustedHostsSync.syncedPlugins`, shown below the home setup card, and write errors are reported in `status.trustedHostsSync.pluginErrors`.
 
 ## Multi-domain policy (P3)
 
