@@ -244,6 +244,8 @@
     "hlZnEndpoints": "Mappings",
     "hlZnLastPong": "Last pong",
     "hlEnableHealZn": "Enable reconnect heal",
-    "hlSelfHealUnsupported": "Self-healing unavailable (ZeroNews CLI not found) — status reporting only."
+    "hlSelfHealUnsupported": "Self-healing unavailable (ZeroNews CLI not found) — status reporting only.",
+    "domainPrimaryShort": "Primary",
+    "domainSetPrimary": "Set primary"
   }
 }

@@ -8,7 +8,7 @@
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-**当前版本：1.2.13**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+**当前版本：1.2.14**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
 
 ## 新用户：一键配置
 
@@ -67,6 +67,13 @@ pnpm add dsh-tunnel-console
 - **短令牌有效期**：短令牌到期、停用或删除后，不能再用于新的短令牌登录；已经建立的 DSH 会话与已配对设备不受影响，仍可像长令牌登录一样继续使用。
 - **没有有效短令牌时**：短令牌验证页不会出现，匿名访客直接进入 DSH 自身的登录/配对流程；长令牌与设备配对照常可用。
 - **管理**：网页短令牌卡片显示完整 5 位码，支持续时、停用/启用、删除。短令牌只是三种方式之一，不是公网唯一闸门。
+
+## 多域名策略（P3）
+
+- **主域名选择规则**（`status.primaryDomain`）：① 用户用「设为主域名」或 `domain-primary <domain>` 显式指定的 `primaryDomain` → ② 已保存的首个 Cloudflare `https` 映射 → ③ 本地 `config.yml` 首个 hostname。
+- **trustedHosts 合并全部**：所有已知 Cloudflare 域名都会并入 DSH `connection.trustedHosts`（以及第三方插件的 `trustedHosts`，见 P0-补）；`publicUrl` 只绑定主域名，首页「公网入口」与 `publicUrl` 始终指向同一个主域名。
+- **ingress 同时包含全部域名**：本地 `config.yml`（对存量 `token:` 配置只追加缺失的 `hostname` 规则，不改 `token`/`protocol`）与托管隧道远端 ingress 都会补齐所有 CF 域名指向 `http://127.0.0.1:63600`，保留其它规则与 `http_status:404` 兜底。
+- **健康与自愈按隧道维度计算**：边缘连接属于隧道而非单个域名，因此同一隧道下所有域名共享连接健康状态、自愈与告警；「本机入口可达性」探测的是主域名。删除主域名后会自动回退到剩余域名并重设 `publicUrl`。
 
 ## ZeroNews 健康能力说明（P2）
 

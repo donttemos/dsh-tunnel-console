@@ -293,11 +293,13 @@ async function findManagedTunnelForHostname(apiToken, accountId, hostname) {
 
 // Align the remote ingress rule for hostname to the fixed local proxy port.
 // Other hostnames/rules and origin settings are preserved; nothing is changed when already correct.
-async function alignManagedIngress(managed, hostname) {
+async function alignManagedIngress(managed, hostnameInput) {
   const auth = readCertAuthorization()
   if (!auth) return { changed: false, warning: '缺少 Cloudflare API 授权（cert.pem），无法自动对齐远端 ingress；请先点击「CF 授权」' }
   const path = `/accounts/${encodeURIComponent(managed.accountId)}/cfd_tunnel/${encodeURIComponent(managed.tunnelId)}/configurations`
   const wantedService = `http://127.0.0.1:${PROXY_PORT}`
+  const targetHosts = [...new Set((Array.isArray(hostnameInput) ? hostnameInput : [hostnameInput]).map(bareAuthority).filter(Boolean))]
+  if (!targetHosts.length) return { changed: false, service: wantedService, hostnames: [] }
   let payload
   try {
     payload = await cfApi(auth.apiToken, 'GET', path)
@@ -310,16 +312,16 @@ async function alignManagedIngress(managed, hostname) {
   const priorServices = []
   let found = false
   const updated = ingress.map(rule => {
-    if (!rule || typeof rule !== 'object' || rule.hostname !== hostname) return rule
+    if (!rule || typeof rule !== 'object' || !targetHosts.includes(rule.hostname)) return rule
     found = true
     if (typeof rule.service === 'string') priorServices.push(rule.service)
     return { ...rule, service: wantedService }
   })
-  if (!found) {
-    const catchAllIndex = updated.findIndex(rule => rule && typeof rule === 'object' && !rule.hostname)
-    const nextRule = { hostname, service: wantedService }
-    if (catchAllIndex >= 0) updated.splice(catchAllIndex, 0, nextRule)
-    else updated.push(nextRule)
+  const missing = targetHosts.filter(h => !updated.some(rule => rule && rule.hostname === h))
+  if (missing.length) {
+    let catchAllIndex = updated.findIndex(rule => rule && typeof rule === 'object' && !rule.hostname)
+    if (catchAllIndex < 0) catchAllIndex = updated.length
+    updated.splice(catchAllIndex, 0, ...missing.map(h => ({ hostname: h, service: wantedService })))
   }
   const hasCatchAll = updated.some(rule => rule && typeof rule === 'object' && !rule.hostname)
   if (!hasCatchAll) updated.push({ service: 'http_status:404' })
@@ -334,17 +336,53 @@ async function alignManagedIngress(managed, hostname) {
   return { changed: true, service: wantedService, previous: priorServices, hostnames }
 }
 
-function renderCloudflareConfig(tunnelId, credentialsFile, hostname, protocol = DEFAULT_TUNNEL_PROTOCOL) {
+function renderCloudflareConfig(tunnelId, credentialsFile, hostname, protocol = DEFAULT_TUNNEL_PROTOCOL, extraHostnames = []) {
+  const hostnames = [...new Set([hostname, ...extraHostnames].map(bareAuthority).filter(Boolean))]
+  const rules = hostnames.flatMap(h => [`  - hostname: ${h}`, '    service: http://127.0.0.1:63600'])
   return [
     `tunnel: ${tunnelId}`,
     `credentials-file: ${credentialsFile}`,
     `protocol: ${normalizeTunnelProtocol(protocol)}`,
     'ingress:',
-    `  - hostname: ${hostname}`,
-    '    service: http://127.0.0.1:63600',
+    ...rules,
     '  - service: http_status:404',
     '',
   ].join('\n')
+}
+
+// Merge missing hostnames into local config.yml ingress WITHOUT touching token,
+// protocol or other lines. Backs up before writing; returns whether changed.
+function ensureLocalIngressHostnames(hostnames) {
+  const wanted = [...new Set(hostnames.map(bareAuthority).filter(Boolean))]
+  if (!wanted.length) return false
+  let text
+  try { text = readFileSync(CF_CONFIG_PATH, 'utf8') } catch { return false }
+  const lines = text.split(/\r?\n/)
+  const existing = new Set()
+  for (const line of lines) {
+    const m = /^\s*-\s*hostname:\s*(.+?)\s*$/.exec(line)
+    if (m) existing.add(m[1].replace(/^['"]|['"]$/g, ''))
+  }
+  const missing = wanted.filter(h => !existing.has(h))
+  if (!missing.length) return false
+  const blocks = missing.flatMap(h => [`  - hostname: ${h}`, '    service: http://127.0.0.1:63600'])
+  const catchAllIdx = lines.findIndex(l => /^\s*-\s*service:\s*http_status:404/.test(l))
+  let nextLines
+  if (catchAllIdx >= 0) {
+    nextLines = [...lines.slice(0, catchAllIdx), ...blocks, ...lines.slice(catchAllIdx)]
+  } else if (/^ingress:\s*$/m.test(text)) {
+    const ingressIdx = lines.findIndex(l => /^ingress:\s*$/.test(l))
+    nextLines = [...lines.slice(0, ingressIdx + 1), ...blocks, ...lines.slice(ingressIdx + 1)]
+  } else {
+    nextLines = [...text.replace(/\s*$/, '').split(/\r?\n/), 'ingress:', ...blocks, '  - service: http_status:404', '']
+  }
+  const next = nextLines.join('\n')
+  if (next === text) return false
+  try { writeFileSync(`${CF_CONFIG_PATH}.bak-${Date.now()}`, text, 'utf8') } catch {}
+  const temp = `${CF_CONFIG_PATH}.${process.pid}.tmp`
+  writeFileSync(temp, next, 'utf8')
+  renameSync(temp, CF_CONFIG_PATH)
+  return true
 }
 
 // Update only the protocol line of the existing config.yml (preserving custom
@@ -1290,6 +1328,43 @@ export function apply(ctx, config) {
     return { changed, url }
   }
 
+  // ---- Multi-domain policy (P3) ----
+  // Primary domain selection order:
+  //   1) explicit `config.primaryDomain` chosen via `domain-primary`
+  //   2) first saved Cloudflare `https` mapping (or first cf mapping)
+  //   3) first local config.yml hostname / extra host
+  const allCfDomains = (extra = []) => {
+    const saved = (Array.isArray(config.domains) ? config.domains : [])
+      .filter(item => item?.provider === 'cf' && item?.domain).map(item => item.domain)
+    const local = readCloudflareConfig().domains ?? []
+    return [...new Set([...saved, ...local, ...extra].map(bareAuthority).filter(Boolean))]
+  }
+  const computePrimaryDomain = extra => {
+    const explicit = bareAuthority(config.primaryDomain ?? '')
+    if (explicit) return explicit
+    const savedCf = (Array.isArray(config.domains) ? config.domains : []).filter(item => item?.provider === 'cf' && item?.domain)
+    const firstHttps = savedCf.find(item => item.type === 'https') ?? savedCf[0]
+    if (firstHttps?.domain) return bareAuthority(firstHttps.domain)
+    const local = readCloudflareConfig().domains ?? []
+    if (local[0]) return bareAuthority(local[0])
+    return (extra && extra.length ? bareAuthority(extra[0]) : '')
+  }
+  const syncMultiDomains = async (extra = [], { applyIngress = true } = {}) => {
+    const hosts = allCfDomains(extra)
+    const primary = computePrimaryDomain(hosts)
+    const trusted = await ensureTrustedHosts(hosts)
+    const publicUrl = primary ? await ensurePublicUrl(`https://${primary}`) : { changed: false }
+    const localIngressChanged = applyIngress && hosts.length ? ensureLocalIngressHostnames(hosts) : false
+    const localCfg = readCloudflareConfig()
+    let remote = null
+    const managed = await readManagedTunnel()
+    if (applyIngress && managed?.accountId && managed?.tunnelId && (localCfg.hasToken || managed.source !== 'config')) {
+      remote = await alignManagedIngress(managed, hosts).catch(error => ({ changed: false, warning: error?.message ?? String(error) }))
+      if (Array.isArray(remote?.hostnames)) remoteHostCache = { at: Date.now(), tunnelId: managed.tunnelId, hostnames: remote.hostnames }
+    }
+    return { primary, hosts, trusted, publicUrl, localIngressChanged, remote }
+  }
+
   const listTokens = async () => {
     const listed = await credentials.listRecords()
     const entries = await Promise.all(listed.filter(item => isTokenKey(item.key)).map(async record => {
@@ -1965,11 +2040,14 @@ export function apply(ctx, config) {
         } else remoteHosts = remoteHostCache.hostnames
       }
       const effectiveHostnames = [...new Set([...savedHosts, ...configRead.domains, ...remoteHosts])]
-      const primaryHostname = effectiveHostnames[0] || ''
+      const orderedHostnames = [...new Set([computePrimaryDomain(effectiveHostnames), ...effectiveHostnames].filter(Boolean))]
+      const primaryHostname = orderedHostnames[0] || ''
+      const webRuntimeEntry = findEntry(['web-runtime', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-web-runtime'])
+      const effectivePublicUrl = (webRuntimeEntry ? effectiveConfigOf(webRuntimeEntry).publicUrl : '') || (primaryHostname ? `https://${primaryHostname}` : '')
       const configView = {
         ...configRead,
         tunnel: configRead.tunnel || managed?.tunnelId || '',
-        domains: effectiveHostnames,
+        domains: orderedHostnames,
       }
       if (probes) {
         const [cfProbe, znProbe] = probes
@@ -2002,11 +2080,13 @@ export function apply(ctx, config) {
           ...cfTunnel,
           tunnel: configRead.tunnel || managed?.tunnelId || cfTunnel.tunnel || '',
           hostname: primaryHostname,
-          hostnames: effectiveHostnames,
+          hostnames: orderedHostnames,
           managed: Boolean(managed),
           managedSource: managed?.source ?? '',
           managedTunnelId: managed?.tunnelId ?? '',
         },
+        publicUrl: effectivePublicUrl,
+        primaryDomain: primaryHostname,
         autostart: autostartState(),
         setup: { ...setupState },
         trustedHostsSync: lastTrustedHostSync,
@@ -2138,14 +2218,17 @@ export function apply(ctx, config) {
 
     const syncDshPublic = async targetHost => {
       try {
-        const trusted = await ensureTrustedHosts([targetHost])
+        const sync = await syncMultiDomains(targetHost ? [targetHost] : [])
+        const { trusted, publicUrl, primary } = sync
         if (trusted?.error) warnings.push(`更新 trustedHosts 失败：${trusted.error}`)
-        else if (trusted?.changed) actions.push(`已将 ${targetHost} 加入 DSH trustedHosts`)
+        else if (trusted?.changed) actions.push(`已将 ${sync.hosts.length} 个域名加入 DSH trustedHosts（含主域名 ${primary}）`)
         if (trusted?.syncedPlugins?.length) actions.push(`已同步第三方插件 trustedHosts：${trusted.syncedPlugins.join('、')}`)
         for (const pe of trusted?.pluginErrors ?? []) warnings.push(`插件 trustedHosts 同步失败：${pe}`)
-        const publicUrl = await ensurePublicUrl(`https://${targetHost}`)
         if (publicUrl?.error) warnings.push(`更新 publicUrl 失败：${publicUrl.error}`)
-        else if (publicUrl?.changed) actions.push(`已将 publicUrl 设为 https://${targetHost}`)
+        else if (publicUrl?.changed) actions.push(`已将 publicUrl 绑定主域名 https://${primary}`)
+        if (sync.localIngressChanged) actions.push(`本地 config.yml ingress 已补齐 ${sync.hosts.length} 个域名（主域名 ${primary} 优先）`)
+        if (sync.remote?.warning) warnings.push(sync.remote.warning)
+        else if (sync.remote?.changed) actions.push(`远端 ingress 已包含全部 ${sync.hosts.length} 个域名`)
       } catch (error) {
         warnings.push(`同步 DSH 公网地址失败：${error?.message ?? String(error)}`)
       }
@@ -2185,7 +2268,7 @@ export function apply(ctx, config) {
       // (preserve its token, local ingress mirror and protocol settings).
       const wroteConfig = fromExistingConfig
         ? false
-        : writeLocalConfig(renderCloudflareConfig(tunnelId, credentialsFile, hostname, normalizeTunnelProtocol(config.tunnelProtocol)))
+        : writeLocalConfig(renderCloudflareConfig(tunnelId, credentialsFile, hostname, normalizeTunnelProtocol(config.tunnelProtocol), allCfDomains([hostname]).filter(h => h !== hostname)))
       if (fromExistingConfig) actions.push('已保留现有 config.yml（token、ingress、protocol 不改动）')
       // The generated logon launcher cannot read DSH's credential store, so keep a
       // local 0600 token file it can pass to `cloudflared tunnel run --token`.
@@ -2201,7 +2284,7 @@ export function apply(ctx, config) {
       } catch (error) {
         warnings.push(`写入开机自启 token 文件失败：${error?.message ?? String(error)}`)
       }
-      const aligned = await alignManagedIngress(managed, hostname)
+      const aligned = await alignManagedIngress(managed, allCfDomains([hostname]))
       if (Array.isArray(aligned.hostnames)) {
         remoteHostCache = { at: Date.now(), tunnelId, hostnames: aligned.hostnames }
       }
@@ -2345,7 +2428,7 @@ export function apply(ctx, config) {
       }
     }
 
-    const yaml = renderCloudflareConfig(tunnelId, credentialsFile, hostname, normalizeTunnelProtocol(config.tunnelProtocol))
+    const yaml = renderCloudflareConfig(tunnelId, credentialsFile, hostname, normalizeTunnelProtocol(config.tunnelProtocol), allCfDomains([hostname]).filter(h => h !== hostname))
     const changed = writeLocalConfig(yaml)
 
     await syncDshPublic(hostname)
@@ -2781,6 +2864,7 @@ export function apply(ctx, config) {
 
     'domain-add': async ([provider, domain, port, type]) => {
       if (!['cf', 'zn'].includes(provider)) return fail('provider 必须是 cf 或 zn')
+      domain = bareAuthority(domain)
       if (!domain || !port || !/^\d+$/.test(port)) return fail('用法：domain-add <cf|zn> <domain> <port> [type]')
       const entry = {
         provider,
@@ -2805,24 +2889,60 @@ export function apply(ctx, config) {
       }
       let synced = ''
       try {
-        const trusted = await ensureTrustedHosts([domain])
-        const publicUrl = await ensurePublicUrl(`https://${domain}`)
+        const sync = await syncMultiDomains([domain])
         const details = []
-        if (trusted?.changed) details.push('已写入 connection.trustedHosts')
-        if (publicUrl?.changed) details.push('已写入 web-runtime.publicUrl')
-        const failed = [trusted?.error, publicUrl?.error].filter(Boolean)
-        synced = failed.length ? `；DSH 同步警告：${failed.join('；')}` : (details.length ? `；${details.join('，')}` : '；DSH 可信主机与 publicUrl 已是最新')
+        if (sync.trusted?.changed) details.push(`${sync.hosts.length} 个域名已写入 trustedHosts（含第三方插件）`)
+        if (sync.publicUrl?.changed) details.push(`publicUrl 绑定主域名 https://${sync.primary}`)
+        if (sync.localIngressChanged) details.push('本地 config.yml ingress 已包含全部 CF 域名')
+        if (sync.remote?.changed) details.push('远端 ingress 已对齐全部 CF 域名')
+        const failed = [sync.trusted?.error, sync.publicUrl?.error, ...(sync.trusted?.pluginErrors ?? [])].filter(Boolean)
+        synced = failed.length ? `；DSH 同步警告：${failed.join('；')}` : (details.length ? `；${details.join('，')}` : '；DSH 可信主机、publicUrl 与 ingress 已是最新')
+        synced += `；当前主域名：${sync.primary}`
       } catch (error) {
         synced = `；但同步 DSH 可信主机失败：${error?.message ?? String(error)}`
       }
-      return ok(`Cloudflare 域名映射已保存：${domain}${synced}。随后点击「生成运行代理配置」可补齐 config.yml / 隧道凭据并对齐 ingress。`)
+      return ok(`Cloudflare 域名映射已保存：${domain}${synced}。`)
     },
 
     'domain-list': async () => ok(domainsOf()),
 
+    'domain-primary': async ([inputDomain]) => {
+      const domain = bareAuthority(inputDomain)
+      if (!domain) return fail('用法：domain-primary <domain>')
+      try {
+        const rest = domainsOf().filter(item => !(item.provider === 'cf' && item.domain === domain))
+        const nextDomains = [{ provider: 'cf', domain, port: 63600, type: 'https', createdAt: new Date().toISOString() }, ...rest]
+        const seen = new Set()
+        const deduped = nextDomains.filter(item => {
+          const key = `${item.provider}:${item.domain}`
+          if (seen.has(key)) return false
+          seen.add(key); return true
+        })
+        await savePluginConfig({ primaryDomain: domain, domains: deduped })
+        const sync = await syncMultiDomains([domain])
+        if (process.env.DSH_TUNNEL_CONSOLE_NO_SERVICES !== '1' && sync.localIngressChanged) {
+          const cf = await cloudflaredState()
+          if (cf.running) await stopCloudflared()
+          await startTunnel()
+        }
+        statusCache = null
+        return ok(`已设 ${domain} 为主域名：publicUrl=https://${sync.primary}，${sync.hosts.length} 个域名全部在 trustedHosts 与 ingress 中生效`)
+      } catch (error) {
+        return fail(`设置主域名失败：${error?.message ?? String(error)}`)
+      }
+    },
+
     'domain-delete': async ([provider, domain]) => {
+      domain = bareAuthority(domain)
       const domains = domainsOf().filter(item => !(item.provider === provider && item.domain === domain))
       await saveDomains(domains)
+      if (provider === 'cf') {
+        const patch = config.primaryDomain && bareAuthority(config.primaryDomain) === domain ? { primaryDomain: '' } : {}
+        if (Object.keys(patch).length) await savePluginConfig(patch).catch(() => {})
+        const sync = await syncMultiDomains([]).catch(error => ({ error: error?.message ?? String(error) }))
+        statusCache = null
+        return ok({ deleted: { provider, domain }, remaining: domains.length, primary: sync.primary ?? '' })
+      }
       return ok({ deleted: { provider, domain }, remaining: domains.length })
     },
 
@@ -2901,7 +3021,7 @@ export function apply(ctx, config) {
   const dispose = commands.register({
     name: 'tunnel-console',
     description: 'Cloudflare / ZeroNews 隧道、令牌与域名管理',
-    input: { hint: '<setup [cf|zn] [domain]|status [force]|proxy-generate|cf-import-token [token]|proxy-start|proxy-stop|proxy-restart|tunnel-start|tunnel-stop|tunnel-restart|tunnel-up|tunnel-down|autostart-on|autostart-off|tunnel-health-check|protocol-switch [http2|quic|auto]|autoheal-on|autoheal-off|alert-clear|update-check|plugin-update|cf-update|cf-align|cf-install [force]|zn-install [force]|cf-login|zn-login|token-add|token-list|token-delete|token-apply|domain-add|domain-list|domain-delete|dsh-trust-host|dsh-public-url|dsh-web-info|web-token-add|web-token-list|web-token-delete|web-token-toggle|web-token-renew> [args…]' },
+    input: { hint: '<setup [cf|zn] [domain]|status [force]|proxy-generate|cf-import-token [token]|proxy-start|proxy-stop|proxy-restart|tunnel-start|tunnel-stop|tunnel-restart|tunnel-up|tunnel-down|autostart-on|autostart-off|tunnel-health-check|protocol-switch [http2|quic|auto]|autoheal-on|autoheal-off|alert-clear|update-check|plugin-update|cf-update|cf-align|cf-install [force]|zn-install [force]|cf-login|zn-login|token-add|token-list|token-delete|token-apply|domain-add|domain-list|domain-primary|domain-delete|dsh-trust-host|dsh-public-url|dsh-web-info|web-token-add|web-token-list|web-token-delete|web-token-toggle|web-token-renew> [args…]' },
     handler: async ({ rawInput }) => {
       try {
         const parts = String(rawInput ?? '').trim().split(/\s+/).filter(Boolean)

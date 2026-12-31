@@ -8,7 +8,7 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.13** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.14** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
 
 ## New users: one-click setup
 
@@ -67,6 +67,13 @@ Restart or reload the plugin and enable `dsh-tunnel-console` after installation.
 - **Short-token lifetime**: after expiry, disable, or deletion, the code cannot be used for new short-token logins; existing DSH sessions and paired devices keep working like a long-token session.
 - **No active short token**: the short-token form is not shown at all; anonymous visitors go straight to DSH's own login/pairing flow, and long-token links and device pairing work as usual.
 - **Manage**: the Web short tokens card shows the full 5-digit code and supports renew, disable/enable, and delete. A short token is one of three methods, not the only public gate.
+
+## Multi-domain policy (P3)
+
+- **Primary domain selection** (`status.primaryDomain`): ① explicit `primaryDomain` chosen with “Set primary” / `domain-primary <domain>` → ② first saved Cloudflare `https` mapping → ③ first local `config.yml` hostname.
+- **`trustedHosts` union, single `publicUrl`**: all known Cloudflare domains are merged into `connection.trustedHosts` (and third-party `trustedHosts`); `publicUrl` is bound to the primary domain, and the home card public URL always shows the same primary domain.
+- **All domains in ingress**: local `config.yml` (for stock `token:` configs, only missing `hostname` rules are appended; `token`/`protocol` are untouched) and managed remote ingress are filled with every CF domain pointing to `http://127.0.0.1:63600`, preserving other rules and the `http_status:404` catch-all.
+- **Health & self-heal are per tunnel**: edge connections belong to a tunnel, so all domains on one tunnel share connection health, self-heal and alerts; the local-entry reachability probe checks the primary domain. Deleting the primary domain falls back to the remaining one and updates `publicUrl`.
 
 ## ZeroNews health capabilities (P2)
 

@@ -244,6 +244,8 @@
     "hlZnEndpoints": "映射数量",
     "hlZnLastPong": "最近心跳",
     "hlEnableHealZn": "开启重连自愈",
-    "hlSelfHealUnsupported": "自愈不可用（未找到 ZeroNews 客户端），仅提供状态展示。"
+    "hlSelfHealUnsupported": "自愈不可用（未找到 ZeroNews 客户端），仅提供状态展示。",
+    "domainPrimaryShort": "主域名",
+    "domainSetPrimary": "设为主域名"
   }
 }
