@@ -268,6 +268,28 @@ function bareAuthority(input) {
   return value
 }
 
+function schemaShapeFields(schema, depth = 0, seen = new Set()) {
+  const out = new Set()
+  if (!schema || depth > 4 || typeof schema !== 'object' || seen.has(schema)) return out
+  seen.add(schema)
+  try {
+    const def = schema._zod?.def ?? schema._def ?? schema.def ?? null
+    let shape = schema.shape ?? (def && typeof def.shape === 'function' ? def.shape() : def?.shape) ?? null
+    if (typeof shape === 'function') shape = shape()
+    if (shape && typeof shape === 'object' && !Array.isArray(shape)) {
+      for (const key of Object.keys(shape)) out.add(key)
+    }
+    for (const key of ['innerType', 'out', 'in', 'schema', 'type']) {
+      const inner = def?.[key] ?? schema[key]
+      if (inner && typeof inner === 'object') for (const f of schemaShapeFields(inner, depth + 1, seen)) out.add(f)
+    }
+    if (Array.isArray(schema.options)) {
+      for (const opt of schema.options) for (const f of schemaShapeFields(opt, depth + 1, seen)) out.add(f)
+    }
+  } catch {}
+  return out
+}
+
 function isValidSetupDomain(value) {
   return /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value)
 }
@@ -1301,16 +1323,25 @@ export function apply(ctx, config) {
       if (!id || id === 'connection' || name === '@deepseek-ai/dsh-client-connection' || row === entry) continue
       if (id === 'tunnel-console' || name === '@local/tunnel-console' || name === 'dsh-tunnel-console') continue
       const effective = effectiveConfigOf(row)
-      if (!Object.prototype.hasOwnProperty.call(effective, 'trustedHosts') || !Array.isArray(effective.trustedHosts)) continue
-      const existing = effective.trustedHosts
+      // Detect schema-declared `trustedHosts` via the resolved fiber config (which
+      // includes zod defaults like `[]`) or raw config; inherited/override alone do
+      // not contain schema defaults on Cordis entries.
+      const resolved = row?.fiber?.effectiveConfig ?? null
+      const declaredInSchema = Array.isArray(resolved?.trustedHosts)
+        || (Object.prototype.hasOwnProperty.call(effective, 'trustedHosts') && Array.isArray(effective.trustedHosts))
+        || schemaShapeFields(row?.fiber?.runtime?.Config ?? row?.schema).has('trustedHosts')
+      if (!declaredInSchema) continue
+      const existing = Array.isArray(effective.trustedHosts) ? effective.trustedHosts : (Array.isArray(resolved?.trustedHosts) ? resolved.trustedHosts : [])
       const next = [...new Set([...existing, ...hosts])]
       if (next.length === existing.length) continue
       try {
-        await configEditor.edit(row, (current, inherited) => {
+        const changeFn = (current, inherited) => {
           const base = { ...(inherited ?? {}), ...(current ?? {}) }
           const prior = Array.isArray(base.trustedHosts) ? base.trustedHosts : []
           return { ...base, trustedHosts: [...new Set([...prior, ...hosts])] }
-        })
+        }
+        if (row?.fiber || typeof configEditor.editRow !== 'function') await configEditor.edit(row, changeFn)
+        else await configEditor.editRow(row, changeFn)
         syncedPlugins.push(id)
         changed = true
       } catch (editError) {
