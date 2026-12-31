@@ -88,7 +88,7 @@ pnpm add dsh-tunnel-console
 
 设计来源：`docs/lan-access-design.zh.md`（方案 B：单条固定 ingress + 宿主机动态代理）。因为 v1.2.10–v1.2.17 已被其它计划项占用，本功能按当前主线版本号发布为 **1.2.18**（接口与命令名称与文档一致）。
 
-- **原理**：公网侧只新增一条 `lan.<domain>`（如 `lan.donttemo.top`，挂在已授权 Zone 下）CNAME 与一条 ingress 指向宿主机本地动态代理 `dsh-lan-proxy.mjs`（默认 `127.0.0.1:63601`）。目标地址写在路径里：`https://lan.<domain>/http/<host>:<port>/<path>?__dsh_lan=<token>`，无需为每个内网服务建 DNS/ingress。
+- **原理**：公网侧只新增一条 `lan.<domain>`（如 `lan.example.com`，挂在已授权 Zone 下）CNAME 与一条 ingress 指向宿主机本地动态代理 `dsh-lan-proxy.mjs`（默认 `127.0.0.1:63601`）。目标地址写在路径里：`https://lan.<domain>/http/<host>:<port>/<path>?__dsh_lan=<token>`，无需为每个内网服务建 DNS/ingress。
 - **安全（绑定 DSH 登录会话）**：
   - `lan-link` 只在 `webServer` 的 `auth: "required"` 认证请求下、且 `peer` 为 `owner` 时签发（未带 Cookie 直接请求 HTTP 接口返回 401，不签发）。
   - 令牌格式 `<expMs>.<sessionId>.<hmac>`（HMAC-SHA256，`timingSafeEqual` 校验，有效期 5–15 分钟）；宿主机内存态保存会话，宿主重启、`lan-token-rotate`、宿主重启、轮换密钥或 DSH 注销后立即失效（Cookie 会话复验缓存仅 3 秒；不绑定单条 HTTP 请求的临时 `peer.signal`）。
