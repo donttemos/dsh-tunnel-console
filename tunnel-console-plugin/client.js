@@ -114,6 +114,8 @@ window.__ModuleLoader__.load({
     "hlSub": "Low-frequency active connection checks, protocol switching, self-healing and alerts.",
     "hlHealthy": "Healthy",
     "hlRecovering": "Connecting…",
+    "diagExport": "Export diagnostics (redacted)",
+    "diagExported": "Redacted diagnostics JSON downloaded (no tokens included)",
     "domainPrimaryShort": "Primary",
     "domainSetPrimary": "Set primary",
     "hlSubZn": "ZeroNews login, cloud connection and endpoint health (edge connections / protocol switching not provided).",
@@ -395,6 +397,8 @@ window.__ModuleLoader__.load({
     "hlSub": "低频检测活跃边缘连接，支持协议切换、自愈与异常告警。",
     "hlHealthy": "运行健康",
     "hlRecovering": "重连中",
+    "diagExport": "导出诊断包（脱敏）",
+    "diagExported": "脱敏诊断包已下载（不含 token）",
     "domainPrimaryShort": "主域名",
     "domainSetPrimary": "设为主域名",
     "hlSubZn": "ZeroNews 登录、云端连接与映射状态（不提供边缘连接数或协议切换）。",
@@ -1365,6 +1369,29 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const exportDiagnostics = async () => {
+        try {
+          setBusy('diagnostics-export')
+          setMessage('')
+          const raw = await call(ctx, sessionId, 'diagnostics-export', t)
+          const blob = new Blob([String(raw || '{}')], { type: 'application/json;charset=utf-8' })
+          const url = URL.createObjectURL(blob)
+          const a = document.createElement('a')
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+          a.href = url
+          a.download = `dsh-tunnel-diagnostics-${stamp}.json`
+          document.body.appendChild(a)
+          a.click()
+          document.body.removeChild(a)
+          setTimeout(() => URL.revokeObjectURL(url), 2000)
+          setMessage(t('diagExported'))
+        } catch (error) {
+          setMessage(t('errorPrefix') + (error?.message ?? String(error)))
+        } finally {
+          setBusy('')
+        }
+      }
+
       const randomCode = () => {
         const bytes = new Uint32Array(1)
         window.crypto.getRandomValues(bytes)
@@ -1457,6 +1484,7 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.cardHead }, h('div', null, h('h3', { style: styles.title }, t('runtimeTitle')), h('p', { style: styles.sub }, t('runtimeSub')))),
           h('div', { style: styles.row },
             h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void runServiceAction('proxy-generate') }, t('svcGenerate')),
+            h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void exportDiagnostics() }, t('diagExport')),
           ),
           h('div', { style: styles.hint }, t('svcGenerateHint')),
           h('div', { style: styles.hint }, t('svcHint')),

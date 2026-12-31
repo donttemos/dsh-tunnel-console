@@ -8,7 +8,7 @@
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-**当前版本：1.2.14**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+**当前版本：1.2.15**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
 
 ## 新用户：一键配置
 
@@ -67,6 +67,11 @@ pnpm add dsh-tunnel-console
 - **短令牌有效期**：短令牌到期、停用或删除后，不能再用于新的短令牌登录；已经建立的 DSH 会话与已配对设备不受影响，仍可像长令牌登录一样继续使用。
 - **没有有效短令牌时**：短令牌验证页不会出现，匿名访客直接进入 DSH 自身的登录/配对流程；长令牌与设备配对照常可用。
 - **管理**：网页短令牌卡片显示完整 5 位码，支持续时、停用/启用、删除。短令牌只是三种方式之一，不是公网唯一闸门。
+
+## 安全加固与自助诊断（P4）
+
+- **Cookie `Secure` 自动补齐**：外层经 Cloudflare HTTPS 访问（识别 `CF-Visitor` 或 `X-Forwarded-Proto`）时，本机代理会给短令牌 Cookie `dsh_short` 以及上游 DSH 下发的 `Set-Cookie` 自动补上 `; Secure`，防止误用 `http://` 导致 Cookie 泄露；本机纯 HTTP 回环访问不受影响。
+- **脱敏诊断包导出**：在「高级 / 诊断」→「运行配置（诊断）」点击「导出诊断包（脱敏）」，或执行 `diagnostics-export`。导出 JSON 包含版本、协议设置、健康状态摘要、最近健康事件、活跃连接节点（colo）、代理日志尾部与配置摘要；**自动剔除所有 token、`token=` 参数、Cookie 与长编码串**。
 
 ## 多域名策略（P3）
 
@@ -134,6 +139,8 @@ pnpm add dsh-tunnel-console
 | `protocol-switch <http2\|quic\|auto>` | 切换传输协议并重启隧道（更新 `config.yml` 与运行环境） |
 | `autoheal-on` / `autoheal-off` | 开启 / 关闭隧道自动重启与协议回退 |
 | `alert-clear` | 将当前隧道告警标记为已读 |
+| `domain-primary <domain>` | 显式指定主域名（同步 trustedHosts、ingress 与 publicUrl） |
+| `diagnostics-export` | 导出脱敏诊断包 JSON（不含 token、Cookie 与密钥） |
 
 ### 安装、更新与授权
 

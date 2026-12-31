@@ -246,6 +246,8 @@
     "hlEnableHealZn": "开启重连自愈",
     "hlSelfHealUnsupported": "自愈不可用（未找到 ZeroNews 客户端），仅提供状态展示。",
     "domainPrimaryShort": "主域名",
-    "domainSetPrimary": "设为主域名"
+    "domainSetPrimary": "设为主域名",
+    "diagExport": "导出诊断包（脱敏）",
+    "diagExported": "脱敏诊断包已下载（不含 token）"
   }
 }

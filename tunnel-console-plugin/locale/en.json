@@ -246,6 +246,8 @@
     "hlEnableHealZn": "Enable reconnect heal",
     "hlSelfHealUnsupported": "Self-healing unavailable (ZeroNews CLI not found) — status reporting only.",
     "domainPrimaryShort": "Primary",
-    "domainSetPrimary": "Set primary"
+    "domainSetPrimary": "Set primary",
+    "diagExport": "Export diagnostics (redacted)",
+    "diagExported": "Redacted diagnostics JSON downloaded (no tokens included)"
   }
 }

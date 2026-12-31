@@ -210,6 +210,66 @@ function launchToken() {
   }
 }
 
+// Outer edge is Cloudflare HTTPS while local proxy is plain HTTP.
+function isExternalHttps(req) {
+  if (req.socket?.encrypted) return true
+  if (/"scheme"\s*:\s*"https"/i.test(String(req.headers['cf-visitor'] ?? ''))) return true
+  return String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase() === 'https'
+}
+
+function withSecureCookieValue(value) {
+  const list = Array.isArray(value) ? value : [value]
+  return list.map(item => {
+    const text = String(item)
+    return /;\s*secure(?:\s*;|\s*$)/i.test(text) ? text : `${text}; Secure`
+  })
+}
+
+function secureHeaderMap(source) {
+  if (!source) return source
+  const out = { ...source }
+  for (const key of Object.keys(out)) {
+    if (key.toLowerCase() === 'set-cookie') out[key] = withSecureCookieValue(out[key])
+  }
+  return out
+}
+
+// Ensure all Set-Cookie headers sent to an HTTPS visitor carry Secure.
+function enableSecureCookiesOnResponse(req, res) {
+  if (!isExternalHttps(req)) return
+  const originalWriteHead = res.writeHead.bind(res)
+  const originalSetHeader = res.setHeader.bind(res)
+  res.setHeader = (name, value) => String(name).toLowerCase() === 'set-cookie'
+    ? originalSetHeader(name, withSecureCookieValue(value))
+    : originalSetHeader(name, value)
+  res.writeHead = function (statusCode, reasonOrHeaders, maybeHeaders) {
+    const args = Array.from(arguments)
+    if (typeof reasonOrHeaders === 'string') {
+      if (Array.isArray(maybeHeaders)) {
+        const out = []
+        for (let i = 0; i < maybeHeaders.length; i += 2) {
+          out.push(maybeHeaders[i], String(maybeHeaders[i]).toLowerCase() === 'set-cookie' ? withSecureCookieValue(maybeHeaders[i + 1]) : maybeHeaders[i + 1])
+        }
+        args[2] = out
+      } else if (maybeHeaders && typeof maybeHeaders === 'object') {
+        args[2] = secureHeaderMap(maybeHeaders)
+      }
+    } else if (Array.isArray(reasonOrHeaders)) {
+      const out = []
+      for (let i = 0; i < reasonOrHeaders.length; i += 2) {
+        out.push(reasonOrHeaders[i], String(reasonOrHeaders[i]).toLowerCase() === 'set-cookie' ? withSecureCookieValue(reasonOrHeaders[i + 1]) : reasonOrHeaders[i + 1])
+      }
+      args[1] = out
+    } else if (reasonOrHeaders && typeof reasonOrHeaders === 'object') {
+      args[1] = secureHeaderMap(reasonOrHeaders)
+    } else {
+      const existing = res.getHeader('set-cookie')
+      if (existing) args.push({ 'Set-Cookie': withSecureCookieValue(existing) })
+    }
+    return originalWriteHead(...args)
+  }
+}
+
 function loginPage(error = '', hasTokens = true) {
   const form = hasTokens
     ? `<form class="card" method="post" action="/__short-token/login">
@@ -316,6 +376,7 @@ function handleShortTokenRoute(req, res, state) {
 }
 
 const server = http.createServer((req, res) => {
+  enableSecureCookiesOnResponse(req, res)
   const requested = new URL(req.url, 'http://localhost')
   if (requested.pathname === '/__tunnel-console/target') {
     const fromEdge = Boolean(

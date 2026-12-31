@@ -8,7 +8,7 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.14** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.15** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
 
 ## New users: one-click setup
 
@@ -67,6 +67,11 @@ Restart or reload the plugin and enable `dsh-tunnel-console` after installation.
 - **Short-token lifetime**: after expiry, disable, or deletion, the code cannot be used for new short-token logins; existing DSH sessions and paired devices keep working like a long-token session.
 - **No active short token**: the short-token form is not shown at all; anonymous visitors go straight to DSH's own login/pairing flow, and long-token links and device pairing work as usual.
 - **Manage**: the Web short tokens card shows the full 5-digit code and supports renew, disable/enable, and delete. A short token is one of three methods, not the only public gate.
+
+## Security hardening & diagnostics (P4)
+
+- **Automatic Cookie `Secure`**: when accessed from the outside over HTTPS (`CF-Visitor` or `X-Forwarded-Proto`), the local proxy adds `; Secure` to both `dsh_short` and upstream DSH `Set-Cookie` headers, preventing cookie leaks over accidental `http://` links. Plain local loopback HTTP is unaffected.
+- **Redacted diagnostics bundle**: click “Export diagnostics (redacted)” in Advanced / Runtime config, or run `diagnostics-export`. Exports a JSON containing version, protocol settings, health summary, recent health events, active-connection colos, proxy log tail and config summary with all tokens, `token=` params, cookies and long encoded strings stripped.
 
 ## Multi-domain policy (P3)
 
@@ -136,6 +141,8 @@ The UI uses an authenticated local HTTP action endpoint first and falls back to 
 | `protocol-switch <http2\|quic\|auto>` | Switch transport protocol and restart the tunnel (updates `config.yml` and runtime env) |
 | `autoheal-on` / `autoheal-off` | Enable / disable self-healing restarts and protocol fallback |
 | `alert-clear` | Mark the current tunnel alert as acknowledged |
+| `domain-primary <domain>` | Explicitly set the primary domain (syncs trustedHosts, ingress and publicUrl) |
+| `diagnostics-export` | Export a redacted diagnostics JSON bundle (no tokens, cookies or secrets) |
 
 ### Install, update and authorization
 
