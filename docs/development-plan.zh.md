@@ -95,7 +95,7 @@ dsh-tunnel-console/
 
 - Web profile 的 DSH 内置浏览器是远程浏览器内的 iframe，不代理请求；直接输内网地址解析在远程客户端。
 - 不采用「每服务一条 ingress + DNS」的有限映射，而采用**单条固定 `lan.<domain>` ingress + 宿主机动态代理**，目标地址写在 URL 路径里，自由访问宿主机可达的任意 `http(s)://<host>:<port>/<path>`。
-- **安全约束**：固定宿主机验签，授权绑定 DSH 已登录 owner 会话（`dsh.<domain>`），不允许无状态 bearer 链接长期外传；`lan.<domain>` 不进入 `connection.trustedHosts`。
+- **安全约束**：固定宿主机验签，授权绑定 DSH 已登录 owner 会话（`dsh.<domain>`），不允许无状态 bearer 链接长期外传；`lan.<domain>` 不进入 `connection.trustedHosts`；**代理目标仅限内网网段**（`127/8`、`10/8`、`172.16/12`、`192.168/16`、`169.254/16` 排除元数据、`::1`、`fc00::/7`、`fe80::/10`，域名须解析到内网 IP），公网地址一律 `403`，防止被当作开放外网代理。
 
 **源码落点**：`tunnel-console-plugin/index.js`（新增 `EMBEDDED_LAN_PROXY_SCRIPT`、`LAN_PROXY_ASSET_PATH`、`lan-link`/`lan-verify` 等 handler、`setup` 追加 lan 域名编排、`status.lanProxy`）、`tunnel-console-plugin/client.js`（新增「内网自由访问」卡片与 DICT）、`tunnel-console-plugin/locale/{en,zh}.json`、根 `start-tunnel.ps1`（同时拉起两个代理）。
 

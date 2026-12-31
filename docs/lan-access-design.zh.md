@@ -120,6 +120,11 @@ https://lan.example.com/http/192.168.1.50:8080/admin/
 - 路径正则：`^/(http|https)/([^/]+)(\/.*)?$`，`host:port` 需满足 `^[a-zA-Z0-9.-]+(:\d{1,5})?$`，端口 1–65535。
 - 禁止内嵌凭据（`@`）、非法协议、路径穿越到代理自身。
 - **防环**：拒绝目标为 `lan.<domain>`、`dsh.<domain>` 以及 `<lan-proxy-port>` 自身，避免隧道回环。
+- **只允许内网地址（关键约束）**：代理仅服务于宿主机内网，不代理任何公网地址；外部网站应由远程浏览器直接访问，不经本机隧道回源。
+  - 允许的 IPv4 网段：`127.0.0.0/8`（回环）、`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16`（链路本地，但排除云元数据 `169.254.169.254`）。
+  - 允许的 IPv6 网段：`::1/128`、`fc00::/7`（ULA）、`fe80::/10`（链路本地）。
+  - 主机名目标（如 `nas.local`、`server.internal`）：在**宿主机**做 DNS 解析并要求**所有**返回 IP 均落在上述内网网段；任一公网 IP 即拒绝。解析后建议固定到该内网 IP 发起连接以规避 DNS rebinding，HTTPS 时保留原始 `servername` 用于 SNI。
+  - 目标为公网字面量 IP 或解析到公网 IP 的域名 → 返回 `403 external-target-not-allowed`。
 - 支持带 `/` 的相对路径；若用户只输入 `http://127.0.0.1:3000`，规范化为 `/http/127.0.0.1:3000/`。
 
 ---
@@ -152,7 +157,7 @@ https://lan.example.com/http/192.168.1.50:8080/admin/
 
 - 剥离入站 `Cookie` 头，避免 DSH 会话 Cookie 被转发给任意内网服务。
 - 重写 `Host` 为上游 `host:port`；移除 `Accept-Encoding` 以便对 HTML 做确定性改写。
-- 防环目标校验（见 4.2）。
+- 防环目标校验与**内网地址白名单校验**（见 4.2），拒绝任何公网目标，防止代理被滥用为开放外网代理。
 
 ### 5.3 部署侧建议
 
@@ -164,11 +169,13 @@ https://lan.example.com/http/192.168.1.50:8080/admin/
 
 ## 6. 代理实现细节
 
-### 6.1 请求转发
+### 6.1 目标地址判定与请求转发
 
+- 先用 `net.isIP(host)` 判断字面量 IP：命中允许网段才放行；公网 IP 直接 `403 external-target-not-allowed`。
+- 若为域名，在宿主机用 `dns.promises.lookup(host, { all: true })` 解析；**所有**返回 IP 均须落在允许网段，否则拒绝。连接时固定到解析出的内网 IP（多 IP 选首个），HTTPS 保留原始 `servername` 供 SNI。
 - 按 `scheme` 选择 `node:http` 或 `node:https`；HTTPS 上游默认 `rejectUnauthorized: false` 并设 `servername` 以兼容内网自签证书（显式开关 + 警告）。
 - 保留方法、路径、查询（剔除 `__dsh_lan`）、请求体与除 `host`/`cookie`/`accept-encoding` 外的头。
-- 上游错误统一返回 502 文本，不暴露内部堆栈。
+- 上游错误统一返回 502 文本，不暴露内部堆栈；WebSocket 升级路径复用同一套内网判定。
 
 ### 6.2 响应改写
 
@@ -274,7 +281,10 @@ https://lan.example.com/http/192.168.1.50:8080/admin/
 | 重定向与 Cookie | `GET /http/127.0.0.1:<test-port>/redirect` | `302 Location` 加前缀；`Set-Cookie Path` 加前缀 |
 | WebSocket | `Upgrade: websocket` 到 `/http/127.0.0.1:<test-port>/ws` | `101 Switching Protocols`，收到 `WS_OK` |
 | 防环 | `GET /http/lan.<domain>:443/` 与 `/http/127.0.0.1:<lan-proxy-port>/` | `400 invalid-target` |
-| 带公网 Host | `Host: lan.<domain>` 经本地代理访问 | 正常返回 |
+| 拒绝公网 IP | `GET /http/<public-ip>/` | `403 external-target-not-allowed` |
+| 拒绝公网域名 | `GET /http/example.com/` | `403 external-target-not-allowed` |
+| 允许内网主机名 | `GET /http/<private-host>.local:<port>/` 且解析到内网 IP | 正常转发 |
+| 带公网 Host | `Host: lan.<domain>` 经本地代理访问内网目标 | 正常返回 |
 | 会话失效 | 退出 DSH 登录或重启宿主后复用旧链接 | `401`（宿主机验签失败） |
 
 ### 8.4 远程浏览器验收
@@ -291,7 +301,7 @@ https://lan.example.com/http/192.168.1.50:8080/admin/
 
 ### 9.1 风险
 
-- **暴露面**：`lan.<domain>` 是公网入口，会话令牌泄露即等于临时获得宿主机内网访问能力；必须保证令牌签发端仅接受 DSH 认证会话、验签通道仅环回可达，并建议叠加 Cloudflare Access。
+- **暴露面**：`lan.<domain>` 是公网入口，会话令牌泄露即等于临时获得宿主机内网访问能力；必须保证令牌签发端仅接受 DSH 认证会话、验签通道仅环回可达，并严格限制目标为内网网段（不代理公网），建议叠加 Cloudflare Access。
 - **改写不完备**：硬编码绝对 URL、Service Worker、复杂 CSP 可能导致个别页面部分资源加载失败。
 - **不替代 VPN**：本方案是 HTTP(S) 反向代理，不支持任意 TCP/UDP 端口或内网 DNS 泛解析；数据库端口、SSH 等仍应走 Cloudflare Tunnel / WARP 或专用通道。
 - **DNS/路由冲突**：若用户已有同名 `lan.<domain>` 记录，安装需明确告警而不是覆盖。
