@@ -1,0 +1,287 @@
+# DSH Tunnel Console：内网自由访问（动态 HTTP 代理）开发文档
+
+> 适用版本基线：`dsh-tunnel-console 1.2.9` → 规划 `1.2.10`
+> 文档状态：原型已在本机与远程浏览器验证通过，本文为正式集成设计说明
+> 脱敏约定：真实域名统一写作 `dsh.example.com` / `lan.example.com`；隧道、账号、Zone、边缘 IP、令牌与进程号均为 `<...>` 占位符
+
+---
+
+## 1. 背景与问题定义
+
+### 1.1 现象
+
+用户通过 Cloudflare Tunnel 远程访问 DSH Web GUI 后，在 DSH 右侧「浏览器」面板输入宿主机内网地址（如 `127.0.0.1:3000`、`192.168.x.x:8080`）无法打开；而在宿主机本机桌面客户端中同样的地址可以正常访问。
+
+### 1.2 根因
+
+DSH 右侧浏览器在 **Web profile** 下并不是宿主机代理，而是**运行在远程用户浏览器内的 iframe**。官方包 `@deepseek-ai/dsh-client-ui-sidebar-browser` 的 README 明确说明：
+
+> Web uses an iframe with application-managed history; Desktop uses Electron `<webview>`… **The package does not proxy or probe remote pages.**  
+> The address parser accepts HTTP and HTTPS, including loopback targets. It rejects … the DSH application origin.
+
+因此有三重限制：
+
+1. `127.0.0.1` / 内网 IP 在**远程客户端**解析，与宿主机无关；
+2. DSH 主站为 HTTPS，浏览器会拦截 iframe 内的 HTTP 混合内容与公网页面访问私有网络（private-network access）；
+3. 内置浏览器地址解析器拒绝 DSH 应用自身 origin，不能直接把 DSH 同源反代地址填进地址栏；
+4. 不带协议的地址会被补成 HTTPS，进一步加剧失败。
+
+Desktop 客户端能用，是因为其 `<webview>` 运行在宿主机进程中。
+
+### 1.3 目标
+
+- 用户在远程 DSH 内置浏览器里，**无需为每个内网服务预先登记 DNS 或 ingress**，即可访问宿主机可达的任意 `http(s)://<host>:<port>/<path>`。
+- 只新增**一个**固定公网子域名与**一条**隧道 ingress 规则。
+- 保持 DSH 主入口的 ingress、自愈与 HTTP/2 配置不受影响。
+- 不把宿主机内网无鉴权地暴露到公网。
+
+---
+
+## 2. 方案选型
+
+| 方案 | 做法 | 优点 | 缺点 |
+|---|---|---|---|
+| A. 每服务一条 ingress + DNS | `svc.example.com → http://<host-lan-ip>:<port>` | 简单、无需自写代理 | 只能覆盖预先登记的有限服务，无法自由访问任意地址 |
+| **B. 单条固定 ingress + 宿主机动态代理（采用）** | `lan.example.com → http://127.0.0.1:<lan-proxy-port>`；目标地址写在 URL 路径里由宿主机代理解析 | 一条规则覆盖任意内网地址；复用现有隧道；不修改 DSH 核心；内置浏览器地址栏照常使用 | 需处理 HTML/重定向/Cookie/WebSocket 改写与令牌鉴权 |
+| C. DSH 同源路由 + 自定义侧边栏面板 | 新增 `/__lan/...` 路由并写独立侧边栏 tab | 不需要额外子域名/CNAME，天然复用 DSH 登录 Cookie | 需自写浏览器面板 UI，与内置浏览器历史/沙箱行为不一致；内置浏览器本身拒绝同源地址 |
+
+**结论**：采用方案 B。公网侧只有一个 `lan.<domain>`，内网侧自由度由宿主机代理的 URL 动态解析提供。
+
+---
+
+## 3. 总体架构
+
+```
+远程浏览器（DSH 内置浏览器 iframe / 系统浏览器）
+   │
+   │  GET https://lan.example.com/http/192.168.1.50:8080/admin/index.html?__dsh_lan=<token>
+   ▼
+Cloudflare 边缘（DNS CNAME → <tunnel-id>.cfargotunnel.com，proxied）
+   │
+   │  远端 ingress：lan.example.com → http://127.0.0.1:<lan-proxy-port>
+   ▼
+tianyi-dsh 隧道（cloudflared，宿主机）
+   │
+   ▼
+宿主机动态代理 dsh-lan-proxy.mjs（127.0.0.1:<lan-proxy-port>）
+   │  校验令牌 → 解析目标 → 清洗/重写请求 → 转发
+   ▼
+任意内网目标 http://192.168.1.50:8080/admin/index.html
+   │
+   ▼ 响应改写（<base>、Location、Set-Cookie、去 iframe 限制）→ 原路返回
+```
+
+### 3.1 组件清单
+
+| 组件 | 位置 | 职责 |
+|---|---|---|
+| DNS CNAME | Cloudflare Zone | `lan.<domain> → <tunnel-id>.cfargotunnel.com`，`proxied=true` |
+| 远端 ingress | Cloudflare Tunnel 配置 | `lan.<domain> → http://127.0.0.1:<lan-proxy-port>`，保留原有 `dsh.<domain>` 与 404 兜底 |
+| 宿主机动态代理 | `~/.dsh/cloudflare-run/dsh-lan-proxy.mjs` | 鉴权、URL 解析、HTTP/HTTPS 转发、响应改写、WebSocket 升级 |
+| 本地签名密钥 | `~/.dsh/dsh-lan-proxy-secret`（0600） | 签发与校验 HMAC 令牌 |
+| 插件集成 | `dsh-tunnel-console` | 自动生成脚本、配 DNS/ingress、签发链接、状态展示、开机自启 |
+
+---
+
+## 4. URL 协议规范
+
+### 4.1 格式
+
+```
+https://lan.<domain>/<http|https>/<host>:<port>/<path>?<query>&__dsh_lan=<token>
+```
+
+- `<http|https>`：上游协议；省略端口时 `http` 默认 80、`https` 默认 443。
+- `<host>`：IPv4、主机名或域名；允许宿主机能解析/到达的地址（含回环、RFC1918、`.local`）。
+- `<path>`：上游原始路径，代理原样透传。
+- `__dsh_lan`：HMAC 令牌，转发给上游前从查询参数中删除。
+
+示例：
+
+```
+https://lan.example.com/http/127.0.0.1:3000/api/status?verbose=1&__dsh_lan=<token>
+https://lan.example.com/http/192.168.1.50:8080/admin/
+```
+
+### 4.2 校验规则
+
+- 路径正则：`^/(http|https)/([^/]+)(\/.*)?$`，`host:port` 需满足 `^[a-zA-Z0-9.-]+(:\d{1,5})?$`，端口 1–65535。
+- 禁止内嵌凭据（`@`）、非法协议、路径穿越到代理自身。
+- **防环**：拒绝目标为 `lan.<domain>`、`dsh.<domain>` 以及 `<lan-proxy-port>` 自身，避免隧道回环。
+- 支持带 `/` 的相对路径；若用户只输入 `http://127.0.0.1:3000`，规范化为 `/http/127.0.0.1:3000/`。
+
+---
+
+## 5. 安全设计
+
+这是本功能最关键的部分：单个公网子域名可以代理宿主机任意内网地址，**必须有强鉴权**。
+
+### 5.1 HMAC 令牌
+
+- 密钥：首次运行生成 32 字节随机 hex，写入 `~/.dsh/dsh-lan-proxy-secret`，权限 0600；仅插件和宿主机进程可读。
+- 令牌格式：`<expMs>.<hmac_sha256_hex>`，其中 `hmac = HMAC_SHA256(secret, String(expMs))`。
+- 有效期：默认 30 分钟；`exp` 不得小于当前时间、不得大于当前时间 + 24 小时。
+- 校验使用 `timingSafeEqual` 防时序侧信道。
+- **不提供公网令牌签发端点**：签发由插件进程读取本地密钥直接完成（或仅在环回管理端口提供、且不经过隧道）。
+
+### 5.2 请求侧防护
+
+- 剥离入站 `Cookie` 头，避免 DSH 会话 Cookie 被转发给任意内网服务。
+- 重写 `Host` 为上游 `host:port`；移除 `Accept-Encoding` 以便对 HTML 做确定性改写。
+- 防环目标校验（见 4.2）。
+
+### 5.3 部署侧建议
+
+- 仅映射必要的公网子域名；可在 Cloudflare Access 上给 `lan.<domain>` 增加邮箱/设备策略作为第二层保护。
+- 审计：记录令牌签发时间、目标 host、状态码到插件日志（不记录令牌与敏感路径）。
+- 后续增强：令牌绑定目标（`HMAC(exp|scheme|hostport)`），防止一个链接被用于扫描其他内网主机。
+
+---
+
+## 6. 代理实现细节
+
+### 6.1 请求转发
+
+- 按 `scheme` 选择 `node:http` 或 `node:https`；HTTPS 上游默认 `rejectUnauthorized: false` 并设 `servername` 以兼容内网自签证书（显式开关 + 警告）。
+- 保留方法、路径、查询（剔除 `__dsh_lan`）、请求体与除 `host`/`cookie`/`accept-encoding` 外的头。
+- 上游错误统一返回 502 文本，不暴露内部堆栈。
+
+### 6.2 响应改写
+
+| 场景 | 处理 |
+|---|---|
+| `text/html` | 注入 `<base href="/<scheme>/<hostport>/">`（若已有 `<base>` 则不重复注入），使页面相对链接/静态资源落在代理前缀下 |
+| `Location` | 以 `/` 开头的相对重定向改为 `<prefix> + Location`；同 host 的绝对 URL 同样加前缀 |
+| `Set-Cookie` | `Path=/...` 改为 `Path=<prefix>/`，避免 Cookie 泄漏到 `lan.<domain>` 根路径与其他目标 |
+| `X-Frame-Options` / `CSP frame-ancestors` | 剥离，解决内网后台拒绝 iframe 嵌入导致空白 |
+| `Content-Length` | 改写后重新计算，避免长度不匹配 |
+
+### 6.3 WebSocket 与流式
+
+- `server.on('upgrade')` 复用同一套令牌与防环校验，向上游发起 `upgrade` 请求并双向 `pipe`。
+- 上游非 101 响应需转发状态码并关闭 socket，避免前端 WebSocket 一直停在「连接中」。
+- SSE（`text/event-stream`）不缓冲，直接 `pipe`。
+
+### 6.4 已知改写边界
+
+- 页面 JS 里硬编码的绝对 `http://<host>:<port>/...` 或 `src="//..."` 不会被 `<base>` 覆盖，需额外 HTML/JS 替换或目标站点配合。
+- Service Worker、复杂 CSP、非标准端口跳转、HSTS 升级等仍可能失败；浏览器对 iframe 加载失败给出的事件信息有限（README L106）。
+- HTTPS 主站下的页面无法直接发起到 HTTP 子资源的混合内容请求——本方案中上游响应经 `lan.<domain>` 的 HTTPS 承载，因此不受影响。
+
+---
+
+## 7. 与 dsh-tunnel-console 1.2.10 的集成设计
+
+### 7.1 脚本生成与自启
+
+复用 1.2.1 起的「base64 内嵌脚本」机制：
+
+- 新增 `LAN_PROXY_ASSET_PATH = join(RUN_DIR, 'dsh-lan-proxy.mjs')` 与 `EMBEDDED_LAN_PROXY_SCRIPT`。
+- `generateProxyAssets()` 同时释放 `dsh-origin-proxy.mjs`、`start-dsh-tunnel.ps1`、`dsh-lan-proxy.mjs`，`proxyAssetState()` 一并校验。
+- 启动脚本 `start-dsh-tunnel.ps1` 同时拉起两个代理（若未监听）。
+
+### 7.2 一键配置 `setup`
+
+在现有 `setup` 成功后追加一步（幂等）：
+
+1. 创建/更新 DNS CNAME `lan.<domain> → <tunnel-id>.cfargotunnel.com`（proxied=true），若已有其他记录则告警不覆盖。
+2. 远端 ingress 追加 `{ hostname: 'lan.<domain>', service: 'http://127.0.0.1:<lan-proxy-port>' }`，保留 `dsh.<domain>` 与 404 兜底；写入前备份。
+3. 启动 `dsh-lan-proxy.mjs`；首次成功时启用开机自启（与现有逻辑一致）。
+
+### 7.3 后端新增 action
+
+| 命令 | 作用 |
+|---|---|
+| `lan-link <url> [minutes]` | 规范化任意 `http(s)://<host>:<port>/<path>`，签发 HMAC 令牌，返回 `https://lan.<domain>/<scheme>/<hostport>/<path>?__dsh_lan=<token>` |
+| `lan-proxy-start` / `lan-proxy-stop` / `lan-proxy-restart` | 控制宿主机动态代理 |
+| `lan-token-rotate` | 轮换本地密钥并使既有链接失效 |
+
+`status` 响应新增 `lanProxy: { enabled, running, port, hostname, secretReady }`。
+
+### 7.4 前端卡片
+
+在「一键配置」之后新增「内网自由访问」卡片：
+
+- 输入框：粘贴任意内网地址（如 `http://127.0.0.1:3000`、`192.168.1.50:8080/admin`）。
+- 按钮「生成并打开」：调用 `lan-link`，把返回链接交给侧边栏浏览器打开或一键复制。
+- 显示开关、令牌有效期说明与「内网服务暴露风险」提示。
+
+### 7.5 协议与域名变更兼容
+
+- 用户修改主域名时，`lan.<domain>` 随之更新；旧子域名记录不自动删除（避免误删用户 DNS），在状态页提示可手工清理。
+- 已有 `lan.<domain>` 且 ingress 指向其他服务时不覆盖，给出明确告警。
+
+---
+
+## 8. 原型验证记录（2026-12-31）
+
+### 8.1 一次性隧道侧配置
+
+- 远端 ingress 更新为三条（version=3）：
+  - `lan.<domain> → http://127.0.0.1:<lan-proxy-port>`
+  - `dsh.<domain> → http://127.0.0.1:<origin-proxy-port>`
+  - catch-all `http_status:404`
+- DNS 新增 `lan.<domain>` CNAME，proxied=true。
+- `cloudflared` 日志出现 `Updated to new configuration ... version=3`，隧道状态 healthy、活跃连接正常。
+
+### 8.2 本地验证矩阵
+
+| 测试项 | 结果 |
+|---|---|
+| 无令牌访问 | `401 lan-token-required` |
+| 带令牌访问本地测试源站 | `200`，注入 `<base>`，剥离 `X-Frame-Options` |
+| 302 重定向与 `Set-Cookie` | `Location` 与 Cookie `Path` 均加上代理前缀 |
+| WebSocket `upgrade` | `101 Switching Protocols`，收到 `WS_OK` |
+| 目标指向自身/DSH 域名 | `400 invalid-target` |
+| 带公网 `Host` 经本地代理 | 正常返回 |
+| 访问宿主机 `127.0.0.1:3000` | 代理成功转发到该服务（返回服务自身 404，而非 502/401） |
+
+### 8.3 远程验证
+
+远程浏览器打开签发链接后显示 `LAN PROXY OK` 与相对链接，证明：
+
+```
+公网 HTTPS → Cloudflare 边缘 → 隧道 → 宿主机动态代理 → 宿主机内网服务
+```
+
+整条链路可用，且相对链接在 `<base>` 注入后落在代理前缀下。
+
+### 8.4 环境限制
+
+本机到部分 Cloudflare 边缘 IP 的运营商路由异常，无法在本机完成最后一跳公网自测；DNS 解析、隧道配置加载与活跃连接均正常，最终由远程浏览器确认。
+
+---
+
+## 9. 已知风险与后续演进
+
+### 9.1 风险
+
+- **暴露面**：`lan.<domain>` 是公网入口，令牌泄露即等于临时获得宿主机内网访问能力；必须保证令牌签发端不可公网访问，并建议叠加 Cloudflare Access。
+- **改写不完备**：硬编码绝对 URL、Service Worker、复杂 CSP 可能导致个别页面部分资源加载失败。
+- **不替代 VPN**：本方案是 HTTP(S) 反向代理，不支持任意 TCP/UDP 端口或内网 DNS 泛解析；数据库端口、SSH 等仍应走 Cloudflare Tunnel / WARP 或专用通道。
+- **DNS/路由冲突**：若用户已有同名 `lan.<domain>` 记录，安装需明确告警而不是覆盖。
+
+### 9.2 后续演进
+
+1. 令牌绑定目标（`HMAC(exp|scheme|hostport)`），降低令牌泄露后的横向扫描风险。
+2. 访问审计日志与令牌吊销列表。
+3. 可选 Cloudflare Access 一键接入。
+4. 常用内网地址收藏与快捷入口（仍由同一套动态代理承载）。
+
+---
+
+## 10. 运维速查（脱敏）
+
+```powershell
+# 查看隧道与活跃连接
+cloudflared tunnel list
+cloudflared tunnel info <tunnel-name>
+
+# 查看两个代理的监听与日志
+Get-NetTCPConnection -State Listen | Where-Object LocalPort -in <origin-proxy-port>,<lan-proxy-port>
+Get-Content ~/.dsh/cloudflare-run/proxy-out.log -Tail 20
+Get-Content ~/.dsh/cloudflare-run/dsh-lan-proxy-log.txt -Tail 20
+
+# 通过动态代理访问宿主机任意内网地址（需有效 __dsh_lan 令牌）
+curl "https://lan.example.com/http/127.0.0.1:3000/?__dsh_lan=<token>"
+```
