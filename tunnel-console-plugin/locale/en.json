@@ -232,6 +232,18 @@
     "hlLocalOk": "Reachable",
     "hlLocalBad": "Unreachable (local network/DNS)",
     "hlLocalUnknown": "Not probed",
-    "hlLocalHint": "Tunnel itself is healthy and will NOT be restarted by self-heal; local access failure is likely local network routing or DNS resolving to an unreachable edge IP."
+    "hlLocalHint": "Tunnel itself is healthy and will NOT be restarted by self-heal; local access failure is likely local network routing or DNS resolving to an unreachable edge IP.",
+    "hlSubZn": "ZeroNews login, cloud connection and endpoint health (edge connections / protocol switching not provided).",
+    "hlHealNa": "Self-heal N/A",
+    "hlZnLogin": "Login",
+    "hlLoggedIn": "Logged in",
+    "hlNotLoggedIn": "Not logged in",
+    "hlZnConnected": "Cloud link",
+    "hlConnected": "Connected",
+    "hlNotConnected": "Offline",
+    "hlZnEndpoints": "Mappings",
+    "hlZnLastPong": "Last pong",
+    "hlEnableHealZn": "Enable reconnect heal",
+    "hlSelfHealUnsupported": "Self-healing unavailable (ZeroNews CLI not found) — status reporting only."
   }
 }

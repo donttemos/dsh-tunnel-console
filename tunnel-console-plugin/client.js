@@ -114,6 +114,18 @@ window.__ModuleLoader__.load({
     "hlSub": "Low-frequency active connection checks, protocol switching, self-healing and alerts.",
     "hlHealthy": "Healthy",
     "hlRecovering": "Connecting…",
+    "hlSubZn": "ZeroNews login, cloud connection and endpoint health (edge connections / protocol switching not provided).",
+    "hlHealNa": "Self-heal N/A",
+    "hlZnLogin": "Login",
+    "hlLoggedIn": "Logged in",
+    "hlNotLoggedIn": "Not logged in",
+    "hlZnConnected": "Cloud link",
+    "hlConnected": "Connected",
+    "hlNotConnected": "Offline",
+    "hlZnEndpoints": "Mappings",
+    "hlZnLastPong": "Last pong",
+    "hlEnableHealZn": "Enable reconnect heal",
+    "hlSelfHealUnsupported": "Self-healing unavailable (ZeroNews CLI not found) — status reporting only.",
     "hlLocalEntry": "Local entry reachability",
     "hlLocalOk": "Reachable",
     "hlLocalBad": "Unreachable (local network/DNS)",
@@ -381,6 +393,18 @@ window.__ModuleLoader__.load({
     "hlSub": "低频检测活跃边缘连接，支持协议切换、自愈与异常告警。",
     "hlHealthy": "运行健康",
     "hlRecovering": "重连中",
+    "hlSubZn": "ZeroNews 登录、云端连接与映射状态（不提供边缘连接数或协议切换）。",
+    "hlHealNa": "不支持自愈",
+    "hlZnLogin": "登录状态",
+    "hlLoggedIn": "已登录",
+    "hlNotLoggedIn": "未登录",
+    "hlZnConnected": "云端连接",
+    "hlConnected": "已连接",
+    "hlNotConnected": "未连接",
+    "hlZnEndpoints": "映射数量",
+    "hlZnLastPong": "最近心跳",
+    "hlEnableHealZn": "开启重连自愈",
+    "hlSelfHealUnsupported": "自愈不可用（未找到 ZeroNews 客户端），仅提供状态展示。",
     "hlLocalEntry": "本机入口可达性",
     "hlLocalOk": "本机可达",
     "hlLocalBad": "本机不可达（网络/DNS）",
@@ -748,6 +772,9 @@ window.__ModuleLoader__.load({
       const health = status?.health ?? null
       const [showDetail, setShowDetail] = useState(false)
       if (!health) return null
+      const isZn = (health.provider || health.capabilities?.provider) === 'zn'
+      const caps = health.capabilities ?? {}
+      const selfHealSupported = caps.selfHeal !== false
       const stateKey = health.state || 'unknown'
       const stateText = stateKey === 'healthy' ? t('hlHealthy')
         : stateKey === 'down' ? t('hlDown')
@@ -770,11 +797,14 @@ window.__ModuleLoader__.load({
         h('div', { style: styles.cardHead },
           h('div', null,
             h('h3', { style: styles.title }, t('hlTitle')),
-            h('p', { style: styles.sub }, t('hlSub')),
+            h('p', { style: styles.sub }, isZn ? t('hlSubZn') : t('hlSub')),
           ),
           h('div', { style: styles.row },
+            h(Badge, { ok: isZn ? 'ZeroNews' : true }, isZn ? 'ZeroNews' : 'Cloudflare'),
             h(Badge, { ok: stateOk }, stateText),
-            h(Badge, { ok: Boolean(health.autoHeal) }, `${t('hlAutoHeal')}: ${health.autoHeal ? t('hlOn') : t('hlOff')}`),
+            selfHealSupported
+              ? h(Badge, { ok: Boolean(health.autoHeal) }, `${t('hlAutoHeal')}: ${health.autoHeal ? t('hlOn') : t('hlOff')}`)
+              : h(Badge, { ok: false }, t('hlHealNa')),
           ),
         ),
         alert?.active ? h('div', {
@@ -790,58 +820,81 @@ window.__ModuleLoader__.load({
             h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onAction('alert-clear') }, t('hlAck')),
           ),
         ) : null,
-        h('div', { style: styles.statusGrid },
-          h('div', { style: styles.statusRow },
-            h('span', { style: styles.statusKey }, t('hlConnections')),
-            h('span', { style: styles.statusVal },
-              health.activeConnections === null || health.activeConnections === undefined
-                ? '—'
-                : `${health.activeConnections}${health.colos?.length ? ` (${health.colos.join(', ')})` : ''}`),
-          ),
-          h('div', { style: styles.statusRow },
-            h('span', { style: styles.statusKey }, t('hlProtocolNow')),
-            h('span', { style: styles.statusVal, ...styles.mono },
-              `${protocolLabel(effective)}${protocol.observed && protocol.observed !== preferred ? ` (${t('hlActual')})` : ''}`),
-          ),
-          h('div', { style: styles.statusRow },
-            h('span', { style: styles.statusKey }, t('hlPreferred')),
-            h('span', { style: styles.statusVal }, protocolLabel(preferred)),
-          ),
-          h('div', { style: styles.statusRow },
-            h('span', { style: styles.statusKey }, t('hlLocalEntry')),
-            h('span', {
-              style: {
-                ...styles.statusVal,
-                ...(health.localEntryReachable === false
-                  ? { color: 'var(--dsw-alias-state-warn-primary, #d29922)' }
-                  : health.localEntryReachable === true ? { color: 'var(--dsw-alias-state-success-primary, #3fb950)' } : {}),
-              },
-            }, health.localEntryReachable === true ? t('hlLocalOk')
-              : health.localEntryReachable === false ? t('hlLocalBad') : t('hlLocalUnknown')),
-          ),
-        ),
+        isZn
+          ? h('div', { style: styles.statusGrid },
+              h('div', { style: styles.statusRow },
+                h('span', { style: styles.statusKey }, t('hlZnLogin')),
+                h('span', { style: styles.statusVal }, health.loggedIn ? t('hlLoggedIn') : t('hlNotLoggedIn')),
+              ),
+              h('div', { style: styles.statusRow },
+                h('span', { style: styles.statusKey }, t('hlZnConnected')),
+                h('span', { style: styles.statusVal }, health.connected ? t('hlConnected') : t('hlNotConnected')),
+              ),
+              h('div', { style: styles.statusRow },
+                h('span', { style: styles.statusKey }, t('hlZnEndpoints')),
+                h('span', { style: styles.statusVal }, health.endpoints === null || health.endpoints === undefined ? '—' : String(health.endpoints)),
+              ),
+              h('div', { style: styles.statusRow },
+                h('span', { style: styles.statusKey }, t('hlZnLastPong')),
+                h('span', { style: { ...styles.statusVal, ...styles.mono } }, health.lastPongAt || '—'),
+              ),
+            )
+          : h('div', { style: styles.statusGrid },
+              h('div', { style: styles.statusRow },
+                h('span', { style: styles.statusKey }, t('hlConnections')),
+                h('span', { style: styles.statusVal },
+                  health.activeConnections === null || health.activeConnections === undefined
+                    ? '—'
+                    : `${health.activeConnections}${health.colos?.length ? ` (${health.colos.join(', ')})` : ''}`),
+              ),
+              h('div', { style: styles.statusRow },
+                h('span', { style: styles.statusKey }, t('hlProtocolNow')),
+                h('span', { style: { ...styles.statusVal, ...styles.mono } },
+                  `${protocolLabel(effective)}${protocol.observed && protocol.observed !== preferred ? ` (${t('hlActual')})` : ''}`),
+              ),
+              h('div', { style: styles.statusRow },
+                h('span', { style: styles.statusKey }, t('hlPreferred')),
+                h('span', { style: styles.statusVal }, protocolLabel(preferred)),
+              ),
+              h('div', { style: styles.statusRow },
+                h('span', { style: styles.statusKey }, t('hlLocalEntry')),
+                h('span', {
+                  style: {
+                    ...styles.statusVal,
+                    ...(health.localEntryReachable === false
+                      ? { color: 'var(--dsw-alias-state-warn-primary, #d29922)' }
+                      : health.localEntryReachable === true ? { color: 'var(--dsw-alias-state-success-primary, #3fb950)' } : {}),
+                  },
+                }, health.localEntryReachable === true ? t('hlLocalOk')
+                  : health.localEntryReachable === false ? t('hlLocalBad') : t('hlLocalUnknown')),
+              ),
+            ),
         h('div', { style: { ...styles.row, marginTop: 10 } },
-          h('span', { style: styles.label }, t('hlSwitchLabel')),
-          ...protos.map(item => h('button', {
-            key: item.id,
-            style: item.id === preferred ? styles.button : styles.ghost,
-            disabled: !!busy,
-            onClick: () => { if (item.id !== preferred) void onSwitchProtocol(item.id) },
-          }, item.label)),
+          !isZn ? h(React.Fragment, null,
+            h('span', { style: styles.label }, t('hlSwitchLabel')),
+            ...protos.map(item => h('button', {
+              key: item.id,
+              style: item.id === preferred ? styles.button : styles.ghost,
+              disabled: !!busy,
+              onClick: () => { if (item.id !== preferred) void onSwitchProtocol(item.id) },
+            }, item.label)),
+          ) : null,
           h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onAction('tunnel-health-check') }, t('hlCheckNow')),
-          h('button', {
+          selfHealSupported ? h('button', {
             style: styles.ghost, disabled: !!busy,
             onClick: () => void onAction(health.autoHeal ? 'autoheal-off' : 'autoheal-on'),
-          }, health.autoHeal ? t('hlDisableHeal') : t('hlEnableHeal')),
+          }, health.autoHeal ? t('hlDisableHeal') : (isZn ? t('hlEnableHealZn') : t('hlEnableHeal'))) : null,
           h('button', { style: styles.ghost, onClick: () => setShowDetail(v => !v) }, showDetail ? t('hlLess') : t('hlDetail')),
         ),
-        h('div', { style: styles.hint }, `${t('hlLastCheck')}: ${fmtTime(health.checkedAt)} · ${health.intervalMs ? t('hlCadence', { min: Math.round(health.intervalMs / 60000) }) : ''}`),
-        health.localEntryReachable === false ? h('div', { style: { ...styles.hint, color: 'var(--dsw-alias-state-warn-primary, #d29922)' } },
+        isZn && health.healthNote ? h('div', { style: styles.hint }, health.healthNote) : null,
+        !selfHealSupported ? h('div', { style: styles.hint }, t('hlSelfHealUnsupported')) : null,
+        h('div', { style: styles.hint }, `${t('hlLastCheck')}: ${fmtTime(health.checkedAt)}${!isZn && health.intervalMs ? ` · ${t('hlCadence', { min: Math.round(health.intervalMs / 60000) })}` : ''}`),
+        !isZn && health.localEntryReachable === false ? h('div', { style: { ...styles.hint, color: 'var(--dsw-alias-state-warn-primary, #d29922)' } },
           `${t('hlLocalHint')} ${health.localEntryError ? `（${health.localEntryError}）` : ''}`,
         ) : null,
         showDetail ? h('div', { style: { ...styles.text, marginTop: 6, opacity: .75 } },
           health.apiError ? h('div', { style: { marginBottom: 4 } }, `${t('hlApiNote')}: ${health.apiError}`) : null,
-          health.processRunning ? h('div', null, `${t('hlProcess')}: ${t('svcRunning')}`) : h('div', null, `${t('hlProcess')}: ${t('svcStopped')}`),
+          h('div', null, `${t('hlProcess')}: ${health.processRunning ? t('svcRunning') : t('svcStopped')}`),
           health.restarts ? h('div', null, `${t('hlRestarts')}: ${health.restarts}`) : null,
           Array.isArray(health.events) && health.events.length
             ? h('div', { style: { marginTop: 6 } },

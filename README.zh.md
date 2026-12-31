@@ -8,7 +8,7 @@
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-**当前版本：1.2.12**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+**当前版本：1.2.13**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
 
 ## 新用户：一键配置
 
@@ -67,6 +67,12 @@ pnpm add dsh-tunnel-console
 - **短令牌有效期**：短令牌到期、停用或删除后，不能再用于新的短令牌登录；已经建立的 DSH 会话与已配对设备不受影响，仍可像长令牌登录一样继续使用。
 - **没有有效短令牌时**：短令牌验证页不会出现，匿名访客直接进入 DSH 自身的登录/配对流程；长令牌与设备配对照常可用。
 - **管理**：网页短令牌卡片显示完整 5 位码，支持续时、停用/启用、删除。短令牌只是三种方式之一，不是公网唯一闸门。
+
+## ZeroNews 健康能力说明（P2）
+
+- `zeronews status --json` 提供 `login`（登录）、`connected`（云端连接）与 `endpoint_count`（映射数），健康卡片在 ZeroNews 模式下展示这三项与最近心跳、进程状态，不展示虚构的「边缘连接数」。
+- ZeroNews 不提供 `http2`/`quic` 协议切换（界面隐藏协议切换按钮）。
+- ZeroNews 支持**进程级自愈**：已登录但离线时通过 `zeronews reload` 重连，进程未运行时通过 `zeronews start` 启动；未登录状态只提示去授权，**绝不触发自愈**。未安装 ZeroNews 客户端时界面明确显示「不支持自愈」，不出现虚假开关。
 
 ## 界面
 

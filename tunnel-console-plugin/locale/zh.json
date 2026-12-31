@@ -232,6 +232,18 @@
     "hlLocalOk": "本机可达",
     "hlLocalBad": "本机不可达（网络/DNS）",
     "hlLocalUnknown": "未探测",
-    "hlLocalHint": "隧道侧连接正常，自愈不会因此重启隧道；本机访问失败通常是本地网络路由或 DNS 解析到了不可达的边缘 IP。"
+    "hlLocalHint": "隧道侧连接正常，自愈不会因此重启隧道；本机访问失败通常是本地网络路由或 DNS 解析到了不可达的边缘 IP。",
+    "hlSubZn": "ZeroNews 登录、云端连接与映射状态（不提供边缘连接数或协议切换）。",
+    "hlHealNa": "不支持自愈",
+    "hlZnLogin": "登录状态",
+    "hlLoggedIn": "已登录",
+    "hlNotLoggedIn": "未登录",
+    "hlZnConnected": "云端连接",
+    "hlConnected": "已连接",
+    "hlNotConnected": "未连接",
+    "hlZnEndpoints": "映射数量",
+    "hlZnLastPong": "最近心跳",
+    "hlEnableHealZn": "开启重连自愈",
+    "hlSelfHealUnsupported": "自愈不可用（未找到 ZeroNews 客户端），仅提供状态展示。"
   }
 }

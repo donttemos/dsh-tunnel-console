@@ -1531,10 +1531,149 @@ export function apply(ctx, config) {
     tunnelHealth = { ...tunnelHealth, ...patch, updatedAt: Date.now() }
     statusCache = null
   }
+
+  const resolveHealthProvider = () => {
+    if (config.provider === 'zn' || config.provider === 'cf') return config.provider
+    const firstSaved = Array.isArray(config.domains) ? config.domains.find(item => item?.provider === 'zn' || item?.provider === 'cf') : null
+    if (firstSaved?.provider) return firstSaved.provider
+    const cf = readCloudflareConfig()
+    if (!cf.tunnel && !cf.hasToken) {
+      const znCfg = readZeroNewsConfig()
+      if (znCfg.authtoken || existsSync(znCfg.file)) return 'zn'
+    }
+    return 'cf'
+  }
+
+  // ZeroNews health & self-heal (real CLI capabilities: `status --json` exposes
+  // login/connected/endpoint_count; `reload --json` reconnects; `start` starts host).
+  const runZeroNewsHealth = async (provider, now, heal) => {
+    const prev = tunnelHealth
+    const znExe = findExecutable('zeronews')
+    const capabilities = { provider: 'zn', activeConnections: false, protocolSwitch: false, selfHeal: Boolean(znExe), selfHealKind: 'reload-or-start', label: 'ZeroNews 登录与连接状态（不提供边缘连接数）' }
+    let processPid = 0
+    try {
+      const r = await psAsync(`$p=Get-CimInstance Win32_Process -Filter "Name='zeronews.exe'" | Select-Object -First 1 -ExpandProperty ProcessId; if($p){ "ZPID=$p" }`, 3000)
+      processPid = Number(/ZPID=(\d+)/.exec(r.stdout ?? '')?.[1] ?? 0)
+    } catch {}
+    let info = null
+    let probeErr = null
+    if (znExe) {
+      const probe = await runAsync(znExe, ['status', '--json'], 4000)
+      info = probe?.json ?? null
+      if (!info && probe?.error) probeErr = probe.error
+    }
+    const loggedIn = info ? (info.login === true || info.loggedIn === true || info.login_pending === true) : false
+    const connected = info?.connected === true
+    const endpoints = typeof info?.endpoint_count === 'number' ? info.endpoint_count : null
+    const processRunning = processPid > 0 || Boolean(info && !probeErr)
+    let state = 'unknown'
+    let failureReason = ''
+    if (!znExe) {
+      state = 'unconfigured'
+    } else if (!processRunning) {
+      state = 'down'
+      failureReason = 'ZeroNews 客户端进程未运行'
+    } else if (!loggedIn) {
+      // Not logged in — report honestly, never trigger self-heal for auth state.
+      state = 'unknown'
+    } else if (connected) {
+      state = 'healthy'
+    } else {
+      state = 'down'
+      failureReason = 'ZeroNews 未连接到云端服务器（已登录但离线）'
+    }
+    const prevGrace = prev.lastRestartAt > 0 && now - prev.lastRestartAt < HEALTH_GRACE_MS
+    if (prevGrace && state === 'down') state = 'recovering'
+    const failing = state === 'down'
+    const failures = failing ? (prev.consecutiveFailures ?? 0) + 1 : 0
+    let alert = { ...(prev.alert ?? { active: false, level: null, message: '', since: 0 }) }
+    if (failing) {
+      if (!alert.active || alert.message !== failureReason) {
+        if (!alert.active) recordHealthEvent('alert', `ZeroNews：${failureReason}`, now)
+        alert = { active: true, level: 'critical', message: `ZeroNews：${failureReason}`, since: alert.since || now }
+      }
+    } else if (state === 'healthy' && alert.active) {
+      recordHealthEvent('recovered', `ZeroNews 已恢复连接（映射 ${endpoints ?? '—'}）`, now)
+      alert = { active: false, level: null, message: '', since: 0, lastResolvedAt: now }
+    } else if (state === 'unknown' && !loggedIn && alert.active) {
+      alert = { active: false, level: null, message: '', since: 0 }
+    }
+    if (prev.state !== state) recordHealthEvent('state', `ZeroNews ${prev.state} → ${state}`, now)
+    let nextDelay = HEALTH_INTERVAL_MS
+    let restarts = prev.restarts ?? 0
+    let lastRestartAt = prev.lastRestartAt ?? 0
+    let lastRestartReason = prev.lastRestartReason ?? ''
+    let didHeal = false
+    const autoHeal = config.autoHeal !== false && process.env.DSH_TUNNEL_CONSOLE_AUTO_HEAL !== '0'
+    const healThreshold = Number(process.env.DSH_TUNNEL_CONSOLE_HEAL_THRESHOLD) > 0 ? Number(process.env.DSH_TUNNEL_CONSOLE_HEAL_THRESHOLD) : 2
+    const cooldown = Number(process.env.DSH_TUNNEL_CONSOLE_HEAL_COOLDOWN_MS) > 0 ? Number(process.env.DSH_TUNNEL_CONSOLE_HEAL_COOLDOWN_MS) : 2 * 60 * 1000
+    if (prevGrace && state === 'recovering') {
+      nextDelay = Math.max(5000, HEALTH_GRACE_MS - (now - lastRestartAt) + 2000)
+    } else if (heal && autoHeal && failing && loggedIn && capabilities.selfHeal && failures >= healThreshold && now - lastRestartAt > cooldown
+      && process.env.DSH_TUNNEL_CONSOLE_NO_SERVICES !== '1') {
+      didHeal = true
+      lastRestartAt = now
+      restarts += 1
+      lastRestartReason = failureReason
+      nextDelay = Math.max(HEALTH_RETRY_MS, HEALTH_GRACE_MS)
+      if (processRunning) {
+        recordHealthEvent('heal', `ZeroNews 离线，执行 zeronews reload 重连（第 ${restarts} 次）`, now)
+        const reload = await runAsync(znExe, ['reload', '--json'], 15000)
+        lastRestartReason = reload?.error || (reload?.status === 0 ? failureReason : (reload?.stderr || failureReason))
+      } else {
+        recordHealthEvent('heal', `ZeroNews 进程未运行，执行 zeronews start 启动（第 ${restarts} 次）`, now)
+        try {
+          const child = spawn(znExe, ['start'], { detached: true, stdio: 'ignore', windowsHide: true })
+          child.unref()
+        } catch {}
+      }
+      alert = { active: true, level: 'warning', message: `${failureReason}，已执行自愈（重连/启动，第 ${restarts} 次）`, since: alert.since || now }
+    } else if (failing) {
+      nextDelay = HEALTH_RETRY_MS
+    }
+    healthNextDelay = nextDelay
+    setHealthState({
+      provider: 'zn',
+      capabilities,
+      state,
+      checkedAt: now,
+      lastHealthyAt: state === 'healthy' ? now : (prev.lastHealthyAt ?? 0),
+      processRunning,
+      processPid: processPid || null,
+      activeConnections: null, // ZeroNews does not expose CF edge connections — never fake a number.
+      connected,
+      loggedIn,
+      endpoints,
+      lastPongAt: info?.last_pong_at ?? '',
+      clientVersion: info?.version ?? '',
+      colos: [],
+      connections: [],
+      cloudflareStatus: connected ? 'connected' : '',
+      tunnelId: '',
+      accountId: '',
+      apiAvailable: Boolean(info),
+      apiError: !znExe ? '未找到 zeronews 客户端' : (info ? null : (probeErr || 'zeronews status --json 无有效输出')),
+      healthNote: !loggedIn && znExe && processRunning
+        ? 'ZeroNews 尚未登录，请先在「授权」中登录；未登录状态不会触发自愈。'
+        : 'ZeroNews 提供登录状态、云端连接状态与映射数；自愈通过 zeronews reload / zeronews start 执行。',
+      protocol: { ...(prev.protocol ?? {}), observed: '', effective: '—' },
+      localEntryReachable: null,
+      localEntryError: null,
+      localEntryCheckedAt: 0,
+      consecutiveFailures: didHeal ? 0 : failures,
+      restarts,
+      lastRestartAt,
+      lastRestartReason,
+      alert,
+    })
+    return tunnelHealth
+  }
   const runTunnelHealthCheck = async ({ heal = false } = {}) => {
     if (healthCheckInflight) return healthCheckInflight
     healthCheckInflight = (async () => {
       const now = Date.now()
+      const provider = resolveHealthProvider()
+      if (provider === 'zn') return await runZeroNewsHealth(provider, now, heal)
       const managed = await readManagedTunnel().catch(() => null)
       const cfg = readCloudflareConfig()
       let proc = { running: false }
@@ -1550,6 +1689,8 @@ export function apply(ctx, config) {
       }
       if (!tunnelId) {
         setHealthState({
+          provider: 'cf',
+          capabilities: { provider: 'cf', activeConnections: true, protocolSwitch: true, selfHeal: true, selfHealKind: 'restart-tunnel', label: 'Cloudflare 边缘连接' },
           state: cfg.configExists || managed ? 'unknown' : 'unconfigured',
           processRunning: Boolean(proc.running), tunnelId: '', accountId: '',
           activeConnections: null, pendingReconnect: 0, colos: [], connections: [],
@@ -1717,6 +1858,8 @@ export function apply(ctx, config) {
         entryResult = { ...probed, localEntryCheckedAt: Date.now() }
       }
       setHealthState({
+        provider: 'cf',
+        capabilities: { provider: 'cf', activeConnections: true, protocolSwitch: true, selfHeal: true, selfHealKind: 'restart-tunnel', label: 'Cloudflare 边缘连接' },
         state,
         checkedAt: now,
         lastHealthyAt: state === 'healthy' ? now : (prev.lastHealthyAt ?? 0),
@@ -1869,6 +2012,7 @@ export function apply(ctx, config) {
         trustedHostsSync: lastTrustedHostSync,
         health: {
           ...tunnelHealth,
+          provider: tunnelHealth.provider ?? resolveHealthProvider(),
           protocol: {
             ...tunnelHealth.protocol,
             preferred: normalizeTunnelProtocol(config.tunnelProtocol),
@@ -2353,6 +2497,7 @@ export function apply(ctx, config) {
         const nextDomains = domainsOf().filter(item => !(item.provider === provider && item.domain === domain))
         nextDomains.push({ provider, domain, port: 63600, type: 'https', createdAt: new Date().toISOString() })
         await saveDomains(nextDomains)
+        await savePluginConfig({ provider }).catch(() => {})
       } catch (error) {
         return fail(`保存域名映射失败：${error?.message ?? String(error)}`)
       }

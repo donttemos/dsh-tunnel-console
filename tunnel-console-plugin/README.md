@@ -8,7 +8,7 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.12** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.13** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
 
 ## New users: one-click setup
 
@@ -67,6 +67,12 @@ Restart or reload the plugin and enable `dsh-tunnel-console` after installation.
 - **Short-token lifetime**: after expiry, disable, or deletion, the code cannot be used for new short-token logins; existing DSH sessions and paired devices keep working like a long-token session.
 - **No active short token**: the short-token form is not shown at all; anonymous visitors go straight to DSH's own login/pairing flow, and long-token links and device pairing work as usual.
 - **Manage**: the Web short tokens card shows the full 5-digit code and supports renew, disable/enable, and delete. A short token is one of three methods, not the only public gate.
+
+## ZeroNews health capabilities (P2)
+
+- `zeronews status --json` exposes `login`, `connected`, and `endpoint_count`. The health card in ZeroNews mode shows login state, cloud link state, mappings, last pong, and process status — never a fabricated edge-connection count.
+- ZeroNews has no `http2`/`quic` protocol switch (buttons hidden).
+- **Real process-level self-heal**: `zeronews reload` when logged-in but offline, `zeronews start` when the process is down; logged-out state only prompts for login and **never self-heals**. If ZeroNews CLI is missing, the UI states self-heal is unsupported instead of showing a fake switch.
 
 ## UI
 
