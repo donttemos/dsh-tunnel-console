@@ -115,6 +115,9 @@ window.__ModuleLoader__.load({
     "hlHealthy": "Healthy",
     "hlRecovering": "Connecting…",
     "lanTitle": "LAN Free Access",
+    "lanDomainLabel": "LAN entry domain:",
+    "lanDomainSetBtn": "Set domain",
+    "lanDomainHint": "Enter a prefix (e.g. lan-pc) or full hostname in an authorized zone.",
     "lanOpenPortal": "Open LAN portal (no per-site input)",
     "lanOpenPortalHint": "One click: browse any private address or click discovered services freely.",
     "lanPortalOpenedHint": "LAN portal opened ({host}) — session cookie active, enter addresses freely.",
@@ -422,6 +425,9 @@ window.__ModuleLoader__.load({
     "hlHealthy": "运行健康",
     "hlRecovering": "重连中",
     "lanTitle": "内网自由访问",
+    "lanDomainLabel": "内网入口域名：",
+    "lanDomainSetBtn": "设置域名",
+    "lanDomainHint": "可填前缀（如 lan-pc）或完整域名（需在当前 Cloudflare 授权 Zone 内）",
     "lanOpenPortal": "打开内网门户（免逐个输入）",
     "lanOpenPortalHint": "点一次即可像浏览器一样直接输入任意内网地址，或点自动发现的服务一键打开。",
     "lanPortalOpenedHint": "内网门户已打开（{host}）：会话 Cookie 已生效，可直接输入内网地址自由访问。",
@@ -753,6 +759,8 @@ window.__ModuleLoader__.load({
       const [copied, setCopied] = useState(false)
       const [hint, setHint] = useState('')
       const [services, setServices] = useState([])
+      const [lanDomainInput, setLanDomainInput] = useState('')
+      useEffect(() => { setLanDomainInput(lan.customDomain || lan.subdomain || 'lan') }, [lan.customDomain, lan.subdomain])
 
       useEffect(() => {
         let alive = true
@@ -813,6 +821,23 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.row },
             h(Badge, { ok: Boolean(lan.running) }, lan.running ? `${t('lanProxyRunning')} · ${lan.port || ''}` : (lan.enabled ? t('svcStopped') : t('lanNotConfigured'))),
           ),
+        ),
+        h('div', { style: { ...styles.row, gap: 8, marginBottom: 8 } },
+          h('span', { style: styles.label }, t('lanDomainLabel')),
+          h('input', {
+            style: { ...styles.input, width: 190 },
+            value: lanDomainInput,
+            placeholder: 'lan 或 inner.example.com',
+            onChange: e => setLanDomainInput(e.target.value),
+            onKeyDown: e => {
+              if (e.key === 'Enter' && lanDomainInput.trim()) void onCallAction(`lan-domain-set ${lanDomainInput.trim()}`)
+            },
+          }),
+          h('button', {
+            style: styles.ghost, disabled: !!busy || !lanDomainInput.trim(),
+            onClick: () => void onCallAction(`lan-domain-set ${lanDomainInput.trim()}`),
+          }, t('lanDomainSetBtn')),
+          h('span', { style: { ...styles.hint, margin: 0 } }, t('lanDomainHint')),
         ),
         h('div', { style: { ...styles.row, marginBottom: 8 } },
           h('button', { style: styles.button, disabled: !!busy, onClick: () => void openPortal() }, t('lanOpenPortal')),

@@ -272,6 +272,9 @@
     "lanOpenPortalHint": "One click: browse any private address or click discovered services freely.",
     "lanPortalOpenedHint": "LAN portal opened ({host}) — session cookie active, enter addresses freely.",
     "lanDiscoveredLabel": "Discovered listening ports on this machine (one-click open):",
-    "lanGenerateOnly": "Create link only"
+    "lanGenerateOnly": "Create link only",
+    "lanDomainLabel": "LAN entry domain:",
+    "lanDomainSetBtn": "Set domain",
+    "lanDomainHint": "Enter a prefix (e.g. lan-pc) or full hostname in an authorized zone."
   }
 }

@@ -8,7 +8,7 @@
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-**当前版本：1.2.19**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+**当前版本：1.2.20**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
 
 ## 新用户：一键配置
 
@@ -74,6 +74,8 @@ pnpm add dsh-tunnel-console
 - **脱敏诊断包导出**：在「高级 / 诊断」→「运行配置（诊断）」点击「导出诊断包（脱敏）」，或执行 `diagnostics-export`。导出 JSON 包含版本、协议设置、健康状态摘要、最近健康事件、活跃连接节点（colo）、代理日志尾部与配置摘要；**自动剔除所有 token、`token=` 参数、Cookie 与长编码串**。
 
 ## 内网自由访问（动态 HTTP 代理，v1.2.18）
+
+- **入口域名可自定义（v1.2.20）**：不再固定为 `lan.<domain>`。可在「内网自由访问」卡片的「内网入口域名」输入框直接修改并点「设置域名」，或使用 `lan-domain-set <前缀或完整域名> [父域名]`：支持填短前缀（如 `lan-pc` → `lan-pc.<父域>`）、指定父域（`lan-domain-set vpn example.com`）或完整域名（如 `inner.example.com`，需在 `cert.pem` 授权的 Cloudflare Zone 内）。设置后自动配置该域名的 DNS CNAME 与 ingress；同名已有其他记录仍只告警不覆盖；旧入口 DNS/ingress 不自动删除并给出提示。所有历史与当前内网入口域名均保证不进入 `trustedHosts`。
 
 ### 内网门户（v1.2.19）：打开一次，免逐个输入与生成链接
 

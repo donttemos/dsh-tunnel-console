@@ -272,6 +272,9 @@
     "lanOpenPortalHint": "点一次即可像浏览器一样直接输入任意内网地址，或点自动发现的服务一键打开。",
     "lanPortalOpenedHint": "内网门户已打开（{host}）：会话 Cookie 已生效，可直接输入内网地址自由访问。",
     "lanDiscoveredLabel": "本机正在监听的服务端口（点击一键打开）：",
-    "lanGenerateOnly": "仅生成链接"
+    "lanGenerateOnly": "仅生成链接",
+    "lanDomainLabel": "内网入口域名：",
+    "lanDomainSetBtn": "设置域名",
+    "lanDomainHint": "可填前缀（如 lan-pc）或完整域名（需在当前 Cloudflare 授权 Zone 内）"
   }
 }

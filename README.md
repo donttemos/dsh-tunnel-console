@@ -8,7 +8,7 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.19** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.20** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
 
 ## New users: one-click setup
 
@@ -74,6 +74,8 @@ Restart or reload the plugin and enable `dsh-tunnel-console` after installation.
 - **Redacted diagnostics bundle**: click “Export diagnostics (redacted)” in Advanced / Runtime config, or run `diagnostics-export`. Exports a JSON containing version, protocol settings, health summary, recent health events, active-connection colos, proxy log tail and config summary with all tokens, `token=` params, cookies and long encoded strings stripped.
 
 ## LAN free access (dynamic HTTP proxy, v1.2.18)
+
+- **Custom LAN entry domain (v1.2.20)**: `lan.<domain>` is not fixed. Edit the “LAN entry domain” field on the card (or run `lan-domain-set <prefix|full-domain> [parent-domain]`): use a short prefix (`lan-pc` → `lan-pc.<parent>`), specify a parent domain (`lan-domain-set vpn example.com`), or a full hostname inside an authorized Cloudflare zone (`inner.example.com`). Setting it automatically configures DNS CNAME and ingress, still refusing to overwrite conflicting records, and keeping all current and historical LAN domains out of `trustedHosts`.
 
 ### LAN portal (v1.2.19): open once, browse without per-site input
 

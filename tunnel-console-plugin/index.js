@@ -263,6 +263,14 @@ function normalizeSetupDomain(input) {
   return value
 }
 
+function isLanHostExcludedValue(config, host) {
+  const h = bareAuthority(host)
+  if (!h) return false
+  if (bareAuthority(config?.lanDomain || '') === h) return true
+  const history = Array.isArray(config?.lanHostnames) ? config.lanHostnames : []
+  return history.some(item => bareAuthority(item) === h)
+}
+
 function bareAuthority(input) {
   let value = String(input ?? '').trim().toLowerCase()
   value = value.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').split(/[/?#]/, 1)[0]
@@ -1396,8 +1404,7 @@ export function apply(ctx, config) {
   }
 
   const ensureTrustedHosts = async extraHosts => {
-    const lanExclude = bareAuthority(config.lanDomain || '')
-    const hosts = [...new Set(extraHosts.map(bareAuthority).filter(h => h && h !== lanExclude))]
+    const hosts = [...new Set(extraHosts.map(bareAuthority).filter(h => h && !isLanHostExcludedValue(config, h)))]
     if (!hosts.length) return { changed: false, hosts: [], syncedPlugins: [] }
     let changed = false
     let error
@@ -1503,8 +1510,7 @@ export function apply(ctx, config) {
     const saved = (Array.isArray(config.domains) ? config.domains : [])
       .filter(item => item?.provider === 'cf' && item?.domain).map(item => item.domain)
     const local = readCloudflareConfig().domains ?? []
-    const lanExclude = bareAuthority(config.lanDomain || '')
-    return [...new Set([...saved, ...local, ...extra].map(bareAuthority).filter(h => h && h !== lanExclude))]
+    return [...new Set([...saved, ...local, ...extra].map(bareAuthority).filter(h => h && !isLanHostExcludedValue(config, h)))]
   }
   const computePrimaryDomain = extra => {
     const explicit = bareAuthority(config.primaryDomain ?? '')
@@ -2206,8 +2212,7 @@ export function apply(ctx, config) {
           }
         } else remoteHosts = remoteHostCache.hostnames
       }
-      const lanExclude = bareAuthority(config.lanDomain || '')
-      const effectiveHostnames = [...new Set([...savedHosts, ...configRead.domains, ...remoteHosts].map(bareAuthority))].filter(h => h && h !== lanExclude)
+      const effectiveHostnames = [...new Set([...savedHosts, ...configRead.domains, ...remoteHosts].map(bareAuthority))].filter(h => h && !isLanHostExcludedValue(config, h))
       const orderedHostnames = [...new Set([computePrimaryDomain(effectiveHostnames), ...effectiveHostnames].filter(Boolean))]
       const primaryHostname = orderedHostnames[0] || ''
       const webRuntimeEntry = findEntry(['web-runtime', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-web-runtime'])
@@ -2260,6 +2265,9 @@ export function apply(ctx, config) {
           running: await isPortListening(lanProxyPort()),
           port: lanProxyPort(),
           hostname: config.lanDomain || '',
+          customDomain: config.lanCustomDomain || '',
+          subdomain: config.lanSubdomain || 'lan',
+          parentDomain: config.lanParentDomain || '',
           secretReady: existsSync(LAN_SECRET_PATH),
         },
         autostart: autostartState(),
@@ -3013,31 +3021,64 @@ export function apply(ctx, config) {
     return { stopped: true, running: process.env.DSH_TUNNEL_CONSOLE_NO_SERVICES === '1' ? false : await isPortListening(port) }
   }
 
+  let lanZonesListCache = { at: 0, zones: [] }
   const resolveLanContext = async () => {
     const auth = readCertAuthorization()
     const managed = await readManagedTunnel().catch(() => null)
     const cfg = readCloudflareConfig()
     const tunnelId = managed?.tunnelId || cfg.tunnel || ''
-    let zoneId = auth?.zoneID || '', zoneName = '', accountId = managed?.accountId || ''
-    if (auth?.apiToken && zoneId) {
-      if (lanZoneCache.zoneId === zoneId && lanZoneCache.name && Date.now() - lanZoneCache.at < 60 * 60 * 1000) {
-        zoneName = lanZoneCache.name
-        accountId = accountId || lanZoneCache.accountId
+    const authZoneId = auth?.zoneID || ''
+    let authZoneName = '', authAccountId = managed?.accountId || ''
+    if (auth?.apiToken && authZoneId) {
+      if (lanZoneCache.zoneId === authZoneId && lanZoneCache.name && Date.now() - lanZoneCache.at < 60 * 60 * 1000) {
+        authZoneName = lanZoneCache.name
+        authAccountId = authAccountId || lanZoneCache.accountId
       } else {
         try {
-          const zp = await cfApi(auth.apiToken, 'GET', `/zones/${encodeURIComponent(zoneId)}`)
-          zoneName = String(zp.result?.name ?? '')
-          accountId = accountId || String(zp.result?.account?.id ?? '')
-          if (zoneName) lanZoneCache = { zoneId, name: zoneName, accountId, at: Date.now() }
+          const zp = await cfApi(auth.apiToken, 'GET', `/zones/${encodeURIComponent(authZoneId)}`)
+          authZoneName = String(zp.result?.name ?? '')
+          authAccountId = authAccountId || String(zp.result?.account?.id ?? '')
+          if (authZoneName) lanZoneCache = { zoneId: authZoneId, name: authZoneName, accountId: authAccountId, at: Date.now() }
         } catch {}
       }
     }
-    if (!zoneName) {
+    if (!authZoneName) {
       const primary = computePrimaryDomain() || cfg.domains[0] || ''
-      zoneName = primary.split('.').slice(-2).join('.')
+      authZoneName = primary.split('.').slice(-2).join('.')
     }
-    const lanHost = zoneName ? `${lanPrefix()}.${zoneName}` : ''
-    return { auth, tunnelId, accountId, zoneId, zoneName, lanHost }
+
+    // Custom full domain wins; otherwise prefix + parent domain (user-set or Zone root).
+    let lanHost = ''
+    if (config.lanCustomDomain) {
+      lanHost = bareAuthority(config.lanCustomDomain)
+    } else {
+      const parent = bareAuthority(config.lanParentDomain || authZoneName)
+      lanHost = parent ? `${lanPrefix()}.${parent}` : ''
+    }
+
+    // Find the longest matching Zone among authorized Cloudflare zones for lanHost.
+    let zoneId = authZoneId, zoneName = authZoneName, accountId = authAccountId
+    if (auth?.apiToken && lanHost) {
+      if (Date.now() - lanZonesListCache.at > 5 * 60 * 1000 || !lanZonesListCache.zones.length) {
+        try {
+          const zl = await cfApi(auth.apiToken, 'GET', '/zones?per_page=50')
+          if (Array.isArray(zl.result) && zl.result.length) lanZonesListCache = { at: Date.now(), zones: zl.result }
+        } catch {}
+      }
+      const matches = lanZonesListCache.zones
+        .filter(z => z?.name && (lanHost === z.name || lanHost.endsWith('.' + String(z.name).toLowerCase())))
+        .sort((a, b) => String(b.name).length - String(a.name).length)
+      if (matches[0]) {
+        zoneId = String(matches[0].id)
+        zoneName = String(matches[0].name)
+        accountId = String(matches[0].account?.id || accountId || '')
+      } else if (lanHost !== zoneName && !lanHost.endsWith('.' + zoneName)) {
+        // Outside default auth zone and zone list lookup failed: leave zoneId empty so
+        // DNS step reports a clear warning instead of writing into the wrong zone.
+        zoneId = ''
+      }
+    }
+    return { auth, tunnelId, accountId, zoneId, zoneName, lanHost, parentName: authZoneName }
   }
 
   const ensureNotInTrustedHosts = async lanHost => {
@@ -3109,8 +3150,9 @@ export function apply(ctx, config) {
     const service = `http://127.0.0.1:${port}`
     ensureLanSecret()
 
-    if (config.lanDomain !== lanHost || config.lanProxyEnabled !== true) {
-      await savePluginConfig({ lanDomain: lanHost, lanProxyEnabled: true, lanProxyPort: port }).catch(error => warnings.push(`保存 lan 配置失败：${error?.message ?? String(error)}`))
+    const history = [...new Set([...(Array.isArray(config.lanHostnames) ? config.lanHostnames : []), config.lanDomain, lanHost].map(bareAuthority).filter(Boolean))]
+    if (config.lanDomain !== lanHost || config.lanProxyEnabled !== true || JSON.stringify(config.lanHostnames) !== JSON.stringify(history)) {
+      await savePluginConfig({ lanDomain: lanHost, lanHostnames: history, lanProxyEnabled: true, lanProxyPort: port }).catch(error => warnings.push(`保存 lan 配置失败：${error?.message ?? String(error)}`))
     }
     syncLanFlagFiles()
     // Hard guarantee: lan.<domain> never enters connection.trustedHosts.
@@ -3562,6 +3604,57 @@ export function apply(ctx, config) {
       return valid ? ok({ ok: true }) : fail('lan-verify-failed')
     },
 
+    'lan-domain-set': async ([input, parentArg]) => {
+      let raw = bareAuthority(input)
+      if (input === undefined || input === null || String(input).trim() === '') {
+        raw = ''
+      }
+      try {
+        const patch = { lanProxyEnabled: true }
+        if (!raw) {
+          // Reset to default lan.<zoneName>
+          patch.lanCustomDomain = ''
+          patch.lanSubdomain = 'lan'
+          patch.lanParentDomain = ''
+        } else if (raw.includes('.')) {
+          if (!/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(raw)) {
+            return fail('完整域名格式不正确（例如 inner.example.com），或填短前缀如 lan-pc')
+          }
+          if (raw === computePrimaryDomain()) {
+            return fail('内网入口域名不能与 DSH 主域名相同')
+          }
+          patch.lanCustomDomain = raw
+          patch.lanDomain = raw
+        } else {
+          if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(raw)) {
+            return fail('前缀格式不正确（只允许小写字母、数字和连字符，例如 lan-pc）')
+          }
+          patch.lanCustomDomain = ''
+          patch.lanSubdomain = raw
+          if (parentArg !== undefined && String(parentArg).trim() !== '') {
+            const pDomain = bareAuthority(parentArg)
+            if (!/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(pDomain)) return fail('父域名格式不正确')
+            patch.lanParentDomain = pDomain
+          } else {
+            patch.lanParentDomain = ''
+          }
+        }
+        const prevLan = bareAuthority(config.lanDomain || '')
+        await savePluginConfig(patch)
+        syncLanFlagFiles()
+        const res = await ensureLanAccess({ restartTunnel: true })
+        const lines = [`当前内网入口域名：${res.hostname || config.lanDomain}`]
+        for (const a of res.actions || []) lines.push(a)
+        for (const w of res.warnings || []) lines.push(`⚠ ${w}`)
+        if (prevLan && prevLan !== (res.hostname || config.lanDomain)) {
+          lines.push(`提示：原入口 ${prevLan} 的 DNS/ingress 未自动删除（避免误删用户记录）；如不再使用可手工清理`)
+        }
+        return ok(lines.join('\n'))
+      } catch (error) {
+        return fail(error?.message ?? String(error))
+      }
+    },
+
     'lan-setup': async () => {
       const res = await ensureLanAccess({ restartTunnel: true })
       statusCache = null
@@ -3862,7 +3955,7 @@ export function apply(ctx, config) {
   const dispose = commands.register({
     name: 'tunnel-console',
     description: 'Cloudflare / ZeroNews 隧道、令牌与域名管理',
-    input: { hint: '<setup [cf|zn] [domain]|status [force]|proxy-generate|cf-import-token [token]|proxy-start|proxy-stop|proxy-restart|tunnel-start|tunnel-stop|tunnel-restart|tunnel-up|tunnel-down|autostart-on|autostart-off|tunnel-health-check|protocol-switch [http2|quic|auto]|autoheal-on|autoheal-off|alert-clear|diagnostics-export|lan-link|lan-portal|lan-discover|lan-setup|lan-proxy-start|lan-proxy-stop|lan-proxy-restart|lan-token-rotate|update-check|plugin-update|cf-update|cf-align|cf-install [force]|zn-install [force]|cf-login|zn-login|token-add|token-list|token-delete|token-apply|domain-add|domain-list|domain-primary|domain-delete|dsh-trust-host|dsh-public-url|dsh-web-info|web-token-add|web-token-list|web-token-delete|web-token-toggle|web-token-renew> [args…]' },
+    input: { hint: '<setup [cf|zn] [domain]|status [force]|proxy-generate|cf-import-token [token]|proxy-start|proxy-stop|proxy-restart|tunnel-start|tunnel-stop|tunnel-restart|tunnel-up|tunnel-down|autostart-on|autostart-off|tunnel-health-check|protocol-switch [http2|quic|auto]|autoheal-on|autoheal-off|alert-clear|diagnostics-export|lan-link|lan-portal|lan-discover|lan-domain-set|lan-setup|lan-proxy-start|lan-proxy-stop|lan-proxy-restart|lan-token-rotate|update-check|plugin-update|cf-update|cf-align|cf-install [force]|zn-install [force]|cf-login|zn-login|token-add|token-list|token-delete|token-apply|domain-add|domain-list|domain-primary|domain-delete|dsh-trust-host|dsh-public-url|dsh-web-info|web-token-add|web-token-list|web-token-delete|web-token-toggle|web-token-renew> [args…]' },
     handler: async ({ rawInput }) => {
       try {
         const parts = String(rawInput ?? '').trim().split(/\s+/).filter(Boolean)
