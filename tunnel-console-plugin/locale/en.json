@@ -275,6 +275,8 @@
     "lanGenerateOnly": "Create link only",
     "lanDomainLabel": "LAN entry domain:",
     "lanDomainSetBtn": "Set domain",
-    "lanDomainHint": "Enter a prefix (e.g. lan-pc) or full hostname in an authorized zone."
+    "lanDomainHint": "Enter a prefix (e.g. lan-pc) or full hostname in an authorized zone.",
+    "lanBarDirectLabel": "Sidebar browser direct input: type private address and press Enter",
+    "lanBarDirectHint": "In the right “Browser” panel type 127.0.0.1:3000, localhost:8080 or 192.168.x.x:port (fullwidth colon also accepted) and press Enter — it opens through the tunnel automatically. Public sites are not affected."
   }
 }

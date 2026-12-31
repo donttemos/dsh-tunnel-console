@@ -3490,7 +3490,7 @@ export function apply(ctx, config) {
     },
 
     // 内网自由访问：仅认证 owner 会话可签发会话绑定令牌；宿主机代理解析任意内网 URL。
-    'lan-link': async ([input, minutesArg], ctxArg = {}) => {
+    'lan-link': async ([input, minutesArg, flagArg], ctxArg = {}) => {
       const peer = ctxArg?.peer
       const isOwnerPeer = Boolean(peer && (peer.principal?.kind === 'owner' || (!peer.principal?.kind && peer.id)))
       if (!ctxArg?.isLocalCommand && !isOwnerPeer) {
@@ -3511,7 +3511,8 @@ export function apply(ctx, config) {
           lanHost = config.lanDomain || setup.hostname || lanHost
         }
         if (!lanHost) return fail('尚未配置 lan 子域名，请先执行 setup 或 lan-setup')
-        const minutes = Math.min(15, Math.max(5, Number(minutesArg) || 10))
+        const longSession = flagArg === 'long'
+        const minutes = longSession ? Math.min(180, Math.max(15, Number(minutesArg) || 120)) : Math.min(15, Math.max(5, Number(minutesArg) || 10))
         const secret = ensureLanSecret()
         const expMs = Date.now() + minutes * 60 * 1000
         const sessionId = randomBytes(12).toString('hex')
@@ -3525,6 +3526,8 @@ export function apply(ctx, config) {
         if (!pathname.startsWith('/')) pathname = `/${pathname}`
         const subPath = `/${target.scheme}/${target.authority}${pathname}${qstr ? `?${qstr}` : ''}`
         const url = `https://${lanHost}${subPath}${subPath.includes('?') ? '&' : '?'}__dsh_lan=${encodeURIComponent(token)}`
+        const fullTargetUrl = `${target.scheme}://${target.authority}${pathname}${qstr ? `?${qstr}` : ''}`
+        const goUrl = `https://${lanHost}/go?to=${encodeURIComponent(fullTargetUrl)}&__dsh_lan=${encodeURIComponent(token)}`
 
         activeLanSessions.set(sessionId, {
           exp: expMs,
@@ -3550,7 +3553,7 @@ export function apply(ctx, config) {
 
         statusCache = null
         return ok({
-          url, enterUrl, hostname: lanHost, target: `${target.scheme}://${target.authority}`,
+          url, enterUrl, goUrl, hostname: lanHost, target: `${target.scheme}://${target.authority}`,
           expiresAt: expMs, expiresInMinutes: minutes, sessionBound: isOwnerPeer,
         })
       } catch (error) {

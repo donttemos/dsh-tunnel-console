@@ -275,6 +275,8 @@
     "lanGenerateOnly": "仅生成链接",
     "lanDomainLabel": "内网入口域名：",
     "lanDomainSetBtn": "设置域名",
-    "lanDomainHint": "可填前缀（如 lan-pc）或完整域名（需在当前 Cloudflare 授权 Zone 内）"
+    "lanDomainHint": "可填前缀（如 lan-pc）或完整域名（需在当前 Cloudflare 授权 Zone 内）",
+    "lanBarDirectLabel": "侧边栏地址栏直接输入内网地址自动走隧道",
+    "lanBarDirectHint": "在右侧「浏览器」地址栏直接输入 127.0.0.1:3000、localhost:8080、192.168.x.x:端口（支持中文全角冒号：）回车即可打开，无需复制链接；公网网址不受影响。"
   }
 }

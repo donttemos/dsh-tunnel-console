@@ -115,6 +115,8 @@ window.__ModuleLoader__.load({
     "hlHealthy": "Healthy",
     "hlRecovering": "Connecting…",
     "lanTitle": "LAN Free Access",
+    "lanBarDirectLabel": "Sidebar browser direct input: type private address and press Enter",
+    "lanBarDirectHint": "In the right “Browser” panel type 127.0.0.1:3000, localhost:8080 or 192.168.x.x:port (fullwidth colon also accepted) and press Enter — it opens through the tunnel automatically. Public sites are not affected.",
     "lanDomainLabel": "LAN entry domain:",
     "lanDomainSetBtn": "Set domain",
     "lanDomainHint": "Enter a prefix (e.g. lan-pc) or full hostname in an authorized zone.",
@@ -425,6 +427,8 @@ window.__ModuleLoader__.load({
     "hlHealthy": "运行健康",
     "hlRecovering": "重连中",
     "lanTitle": "内网自由访问",
+    "lanBarDirectLabel": "侧边栏地址栏直接输入内网地址自动走隧道",
+    "lanBarDirectHint": "在右侧「浏览器」地址栏直接输入 127.0.0.1:3000、localhost:8080、192.168.x.x:端口（支持中文全角冒号：）回车即可打开，无需复制链接；公网网址不受影响。",
     "lanDomainLabel": "内网入口域名：",
     "lanDomainSetBtn": "设置域名",
     "lanDomainHint": "可填前缀（如 lan-pc）或完整域名（需在当前 Cloudflare 授权 Zone 内）",
@@ -751,6 +755,142 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ---- 侧边栏浏览器地址栏直接输入内网地址自动走隧道 ----
+    const LAN_BAR_DIRECT_KEY = 'dsh_tunnel_lan_address_bar_direct'
+    const isLanBarDirectEnabled = () => {
+      try { return window.localStorage.getItem(LAN_BAR_DIRECT_KEY) !== '0' } catch { return true }
+    }
+    const setLanBarDirectEnabled = enabled => {
+      try { window.localStorage.setItem(LAN_BAR_DIRECT_KEY, enabled ? '1' : '0') } catch {}
+    }
+
+    function normalizeLanAddressInput(raw) {
+      let text = String(raw ?? '').trim()
+      if (!text || text.length > 2000) return ''
+      // Support Chinese IME fullwidth colon/slash (e.g. 127.0.0.1：3000).
+      text = text.replace(/：/g, ':').replace(/／/g, '/')
+      if (/^(?:javascript|data|file|about|blob|chrome|edge):/i.test(text)) return ''
+      const hasScheme = /^[A-Za-z][A-Za-z\d+.-]*:(?!\d+(?:[/?#]|$))/.test(text)
+      if (hasScheme && !/^https?:\/\//i.test(text)) return ''
+      const rest = text.replace(/^https?:\/\//i, '')
+      const authority = rest.split(/[/?#]/)[0]
+      if (!authority || authority.includes('@') || authority.includes('*')) return ''
+      let host = ''
+      const m6 = /^\[([0-9a-fA-F:.]+)\](?::(\d{1,5}))?$/.exec(authority)
+      if (m6) {
+        host = m6[1].toLowerCase()
+        if (!(host === '::1' || host.startsWith('fc') || host.startsWith('fd') || /^fe[89ab]/.test(host))) return ''
+        return `${hasScheme ? text.slice(0, text.indexOf('://') + 3) : 'http://'}${authority}${rest.slice(authority.length)}`
+      }
+      const m = /^([a-zA-Z0-9.-]+)(?::(\d{1,5}))?$/.exec(authority)
+      if (!m) return ''
+      if (m[2] && (Number(m[2]) < 1 || Number(m[2]) > 65535)) return ''
+      host = m[1].toLowerCase()
+      const schemePrefix = hasScheme ? text.slice(0, text.indexOf('://') + 3) : 'http://'
+      const tail = rest.slice(authority.length)
+      if (host === 'localhost' || host === '0.0.0.0') return `${schemePrefix}${authority}${tail}`
+      const ipM = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
+      if (ipM) {
+        const [a, b] = [Number(ipM[1]), Number(ipM[2])]
+        if ([a, b, Number(ipM[3]), Number(ipM[4])].some(n => n > 255)) return ''
+        const priv = a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) || host === '0.0.0.0'
+        return priv ? `${schemePrefix}${authority}${tail}` : ''
+      }
+      if (host.endsWith('.local')) return `${schemePrefix}${authority}${tail}`
+      // Single-label intranet machine name (e.g. nas:8080, printer:80).
+      if (!host.includes('.') && /^[a-z0-9-]+$/.test(host)) return `${schemePrefix}${authority}${tail}`
+      return ''
+    }
+
+    function installLanSidebarInterceptor() {
+      if (typeof document === 'undefined') return () => {}
+      let toastEl = null
+      let toastTimer = null
+      const showToast = (text, ok = true) => {
+        try {
+          if (!toastEl) {
+            toastEl = document.createElement('div')
+            toastEl.style.cssText = 'position:fixed;bottom:18px;right:18px;z-index:99999;padding:7px 12px;border-radius:8px;font-size:12px;pointer-events:none;border:1px solid rgba(128,128,128,.35);background:var(--dsw-alias-bg-overlay,#1f2328);color:inherit;box-shadow:0 4px 16px rgba(0,0,0,.25);transition:opacity .2s'
+            document.body.appendChild(toastEl)
+          }
+          toastEl.textContent = text
+          toastEl.style.borderColor = ok ? 'rgba(35,134,54,.45)' : 'rgba(248,81,73,.45)'
+          toastEl.style.opacity = '1'
+          if (toastTimer) clearTimeout(toastTimer)
+          toastTimer = setTimeout(() => { if (toastEl) toastEl.style.opacity = '0' }, 3200)
+        } catch {}
+      }
+
+      const isSidebarBrowserForm = form => {
+        if (!form || form.tagName !== 'FORM') return false
+        const input = form.querySelector('input')
+        const submitBtn = form.querySelector('button[type="submit"]')
+        if (!input || !submitBtn) return false
+        // BrowserBody address input sets spellCheck={false}; toolbar has >=4 buttons.
+        if (!(input.spellCheck === false || input.getAttribute('spellcheck') === 'false')) return false
+        return form.querySelectorAll('button').length >= 4
+      }
+
+      const onSubmitCapture = event => {
+        try {
+          if (!isLanBarDirectEnabled()) return
+          // Desktop's <webview> already runs on the host machine — no tunnel needed there.
+          if (typeof window !== 'undefined' && window.dshDesktop?.browser) return
+          const form = event.target
+          if (!isSidebarBrowserForm(form)) return
+          const input = form.querySelector('input')
+          const target = normalizeLanAddressInput(input.value)
+          if (!target) return
+
+          // Stop sidebar browser's own handler from loading https://127.0.0.1:... directly.
+          event.preventDefault()
+          event.stopPropagation()
+          event.stopImmediatePropagation?.()
+
+          if (form.dataset.lanTunnelBusy === '1') return
+          form.dataset.lanTunnelBusy = '1'
+          showToast('正在通过内网隧道连接…', true)
+
+          fetch('/__tunnel-console/action', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'lan-link', args: [target, '120', 'long'] }),
+          })
+            .then(r => r.json())
+            .then(result => {
+              if (!result || result.kind !== 'success') throw new Error(result?.text || '内网隧道连接失败')
+              let data = null
+              try { data = JSON.parse(result.text) } catch {}
+              const nextUrl = data?.goUrl || data?.enterUrl || data?.url
+              if (!nextUrl) throw new Error('内网隧道地址为空')
+              const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+              if (setter) setter.call(input, nextUrl)
+              else input.value = nextUrl
+              input.dispatchEvent(new Event('input', { bubbles: true }))
+              setTimeout(() => {
+                delete form.dataset.lanTunnelBusy
+                if (!form.isConnected) return
+                const btn = form.querySelector('button[type="submit"]')
+                if (btn) btn.click()
+                else form.requestSubmit?.()
+              }, 0)
+            })
+            .catch(error => {
+              delete form.dataset.lanTunnelBusy
+              showToast(`内网连接失败：${error?.message ?? String(error)}`, false)
+            })
+        } catch {}
+      }
+
+      document.addEventListener('submit', onSubmitCapture, true)
+      return () => {
+        document.removeEventListener('submit', onSubmitCapture, true)
+        if (toastTimer) clearTimeout(toastTimer)
+        try { toastEl?.remove() } catch {}
+      }
+    }
+
     function LanAccessCard({ status, busy, onCallAction, onOpenUrl, t }) {
       const lan = status?.lanProxy ?? {}
       const [lanInput, setLanInput] = useState('')
@@ -760,6 +900,7 @@ window.__ModuleLoader__.load({
       const [hint, setHint] = useState('')
       const [services, setServices] = useState([])
       const [lanDomainInput, setLanDomainInput] = useState('')
+      const [barDirect, setBarDirect] = useState(() => isLanBarDirectEnabled())
       useEffect(() => { setLanDomainInput(lan.customDomain || lan.subdomain || 'lan') }, [lan.customDomain, lan.subdomain])
 
       useEffect(() => {
@@ -839,6 +980,14 @@ window.__ModuleLoader__.load({
           }, t('lanDomainSetBtn')),
           h('span', { style: { ...styles.hint, margin: 0 } }, t('lanDomainHint')),
         ),
+        h('label', { style: { ...styles.row, gap: 8, marginBottom: 8, cursor: 'pointer', fontSize: 12 } },
+          h('input', {
+            type: 'checkbox', checked: barDirect,
+            onChange: e => { const on = e.target.checked; setBarDirect(on); setLanBarDirectEnabled(on) },
+          }),
+          h('span', null, t('lanBarDirectLabel')),
+        ),
+        barDirect ? h('div', { style: { ...styles.hint, marginBottom: 8 } }, t('lanBarDirectHint')) : null,
         h('div', { style: { ...styles.row, marginBottom: 8 } },
           h('button', { style: styles.button, disabled: !!busy, onClick: () => void openPortal() }, t('lanOpenPortal')),
           h('span', { style: { ...styles.hint, margin: 0 } }, t('lanOpenPortalHint')),
@@ -1809,6 +1958,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale', 'remote', 'remote.deviceHub', 'remote.commands', 'remote.remoteConnection', 'sessions'],
       apply(ctx) {
         ctx.effect(() => ctx.locale?.register('tunnelConsole', DICT), 'tunnel-console: locale')
+        ctx.effect(() => installLanSidebarInterceptor(), 'tunnel-console: LAN sidebar address-bar direct input')
         const sessions = ctx.sessions
         const deviceHubRef = { current: undefined }
         ctx.inject(['remote.deviceHub'], scope => {
