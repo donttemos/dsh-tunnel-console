@@ -404,6 +404,42 @@ function detectObservedTunnelProtocol() {
   return observed
 }
 
+// Separate from tunnel-side health: probes whether THIS machine can reach the
+// public entry over its current network/DNS route. Never feeds self-healing.
+async function probeLocalEntryReachability(domain, timeoutMs = 6000) {
+  const clean = bareAuthority(domain)
+  if (!clean) return { localEntryReachable: null, localEntryError: '未确定公网主域名，未探测入口', localEntryDomain: '' }
+  try {
+    const response = await fetch(`https://${clean}/`, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: { 'User-Agent': 'dsh-tunnel-console-health/1.0' },
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    // Drain a tiny prefix and cancel so sockets close promptly.
+    try { await response.body?.cancel() } catch {}
+    const status = response.status
+    if (status >= 500 || status === 530) {
+      return {
+        localEntryReachable: false,
+        localEntryError: `公网入口返回 HTTP ${status}（Cloudflare 或源站异常）`,
+        localEntryDomain: clean,
+      }
+    }
+    // 200 / 401 / 403 / 303 all mean the entry answered; login is DSH's own layer.
+    return { localEntryReachable: true, localEntryError: null, localEntryDomain: clean }
+  } catch (error) {
+    const msg = error?.name === 'TimeoutError' || error?.name === 'AbortError'
+      ? `连接超时（${timeoutMs}ms）`
+      : (error?.cause?.code || error?.message || String(error))
+    return {
+      localEntryReachable: false,
+      localEntryError: `本机访问公网入口失败：${msg}`,
+      localEntryDomain: clean,
+    }
+  }
+}
+
 function readZeroNewsConfig() {
   const file = join(homedir(), '.dsh', 'zeronews-run', 'config.yml')
   const scalars = readYamlScalars(file)
@@ -1465,6 +1501,10 @@ export function apply(ctx, config) {
     apiAvailable: false,
     apiError: null,
     connsActiveAt: null,
+    localEntryReachable: null,
+    localEntryError: null,
+    localEntryDomain: '',
+    localEntryCheckedAt: 0,
     protocol: {
       preferred: normalizeTunnelProtocol(config.tunnelProtocol),
       configured: '',
@@ -1660,6 +1700,22 @@ export function apply(ctx, config) {
         nextDelay = Math.max(HEALTH_INTERVAL_MS / 2, 60 * 1000)
       }
       healthNextDelay = nextDelay
+      // Run local-entry reachability probe concurrently with finishing up; its
+      // result is reported separately and NEVER changes state or triggers heal.
+      const savedCfDomain = (Array.isArray(config.domains) ? config.domains : [])
+        .find(item => item && item.provider === 'cf' && item.type === 'https' && item.domain)?.domain
+        || (Array.isArray(config.domains) ? config.domains.find(item => item && item.provider === 'cf' && item.domain)?.domain : '')
+      const entryDomain = (Array.isArray(cfg.domains) && cfg.domains[0]) || savedCfDomain || remoteHostCache?.hostnames?.[0] || ''
+      let entryResult = {
+        localEntryReachable: tunnelHealth.localEntryReachable ?? null,
+        localEntryError: tunnelHealth.localEntryError ?? null,
+        localEntryDomain: entryDomain || tunnelHealth.localEntryDomain || '',
+        localEntryCheckedAt: tunnelHealth.localEntryCheckedAt || 0,
+      }
+      if (entryDomain) {
+        const probed = await probeLocalEntryReachability(entryDomain)
+        entryResult = { ...probed, localEntryCheckedAt: Date.now() }
+      }
       setHealthState({
         state,
         checkedAt: now,
@@ -1681,6 +1737,7 @@ export function apply(ctx, config) {
         lastRestartAt,
         lastRestartReason,
         alert,
+        ...entryResult,
       })
       return tunnelHealth
     })()

@@ -227,6 +227,11 @@
     "hlProcess": "Process",
     "hlRestarts": "Self-heal restarts",
     "hlRecovering": "Connecting…",
-    "syncedTrustedPlugins": "Plugins with synced trustedHosts"
+    "syncedTrustedPlugins": "Plugins with synced trustedHosts",
+    "hlLocalEntry": "Local entry reachability",
+    "hlLocalOk": "Reachable",
+    "hlLocalBad": "Unreachable (local network/DNS)",
+    "hlLocalUnknown": "Not probed",
+    "hlLocalHint": "Tunnel itself is healthy and will NOT be restarted by self-heal; local access failure is likely local network routing or DNS resolving to an unreachable edge IP."
   }
 }

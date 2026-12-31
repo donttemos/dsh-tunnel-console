@@ -8,7 +8,7 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.11** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.12** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
 
 ## New users: one-click setup
 
@@ -89,6 +89,7 @@ Everything else is folded under **Advanced / Diagnostics**: runtime config (`pro
   - `renderCloudflareConfig()` writes `protocol: http2` in newly generated `config.yml`.
   - **Self-healing & alerts**: process exit or persistent loss of active connections raises a dismissible alert; with self-healing enabled, 2 consecutive failed checks restart the tunnel. If repeated restarts do not bring active connections back, the transport protocol falls back (`http2` ↔ `quic`, at most once per 30 minutes). A **60-second post-restart grace window** prevents restart loops while precheck and edge registration finish.
   - **Stock config support (P0)**: a `config.yml` with only `token:` (no `tunnel:` and no DSH credential entry) is decoded to resolve `accountId`/`tunnelId` and enrolled into health monitoring and self-healing, without changing its token, ingress, or protocol lines. `setup` enables `autoHeal` on success (can be turned off).
+  - **Local-entry separation (P1)**: low-frequency short-timeout probe of `https://<primary-domain>` from this machine (`localEntryReachable` / `localEntryError`). If the tunnel is healthy but the local machine cannot reach the entry, the UI reports a local network/DNS routing issue and self-heal does **not** restart the tunnel.
   - **Performance safeguards**: healthy checks run **every 5 minutes** by default. Normal UI refreshes and `status` calls only read the cached snapshot and **never trigger health-check API calls**; failed checks retry at 30s only during an active incident. First check runs 20s after load, timers are `unref`'d and cleared on disposal. The logon launcher uses the chosen protocol as well.
 - **One-click setup wizard**: status exposes `setup: { pending, provider, domain, step, message, error, url }`; the client polls progress and shows the success URL or actionable errors (authorization timeout, domain outside authorized zone, DNS conflicts, etc.).
 - **Service control**: control the local reverse proxy, Cloudflare Tunnel and autostart in one place. Runtime scripts are embedded in the npm package and generated into `~/.dsh/cloudflare-run`.

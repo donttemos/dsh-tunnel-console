@@ -227,6 +227,11 @@
     "hlProcess": "隧道进程",
     "hlRestarts": "自愈重启次数",
     "hlRecovering": "重连中",
-    "syncedTrustedPlugins": "已同步 trustedHosts 的插件"
+    "syncedTrustedPlugins": "已同步 trustedHosts 的插件",
+    "hlLocalEntry": "本机入口可达性",
+    "hlLocalOk": "本机可达",
+    "hlLocalBad": "本机不可达（网络/DNS）",
+    "hlLocalUnknown": "未探测",
+    "hlLocalHint": "隧道侧连接正常，自愈不会因此重启隧道；本机访问失败通常是本地网络路由或 DNS 解析到了不可达的边缘 IP。"
   }
 }
