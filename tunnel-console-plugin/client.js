@@ -765,7 +765,7 @@ window.__ModuleLoader__.load({
     }
     const isHostMachineBrowser = () => {
       try {
-        if (window.dshDesktop?.browser) return true // Desktop native <webview> runs on the host machine.
+        if (window.dshDesktop?.browser) return true
         const host = String(window.location?.hostname || '').toLowerCase()
         return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]'
       } catch { return false }
@@ -774,7 +774,6 @@ window.__ModuleLoader__.load({
     function normalizeLanAddressInput(raw) {
       let text = String(raw ?? '').trim()
       if (!text || text.length > 2000) return ''
-      // Support Chinese IME fullwidth colon/slash (e.g. 127.0.0.1：3000).
       text = text.replace(/：/g, ':').replace(/／/g, '/')
       if (/^(?:javascript|data|file|about|blob|chrome|edge):/i.test(text)) return ''
       const hasScheme = /^[A-Za-z][A-Za-z\d+.-]*:(?!\d+(?:[/?#]|$))/.test(text)
@@ -809,7 +808,8 @@ window.__ModuleLoader__.load({
     }
 
     function installLanSidebarInterceptor() {
-      if (typeof document === 'undefined') return () => {}
+      if (typeof document === 'undefined' || typeof window === 'undefined') return () => {}
+      const eventRoot = window
       let toastEl = null
       let toastTimer = null
       const showToast = (text, ok = true) => {
@@ -827,6 +827,21 @@ window.__ModuleLoader__.load({
         } catch {}
       }
 
+      const isSidebarAddressInput = input => {
+        if (!input || input.tagName !== 'INPUT') return false
+        if (!(input.spellCheck === false || input.getAttribute('spellcheck') === 'false')) return false
+        const form = input.form || input.closest?.('form')
+        if (!form || form.tagName !== 'FORM') return false
+        if (!form.querySelector('button[type="submit"]')) return false
+        return form.querySelectorAll('button').length >= 4
+      }
+
+      const stopEvent = event => {
+        event.preventDefault?.()
+        event.stopPropagation?.()
+        event.stopImmediatePropagation?.()
+      }
+
       const writeInputAndSubmit = (form, input, nextUrl) => {
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
         if (setter) setter.call(input, nextUrl)
@@ -834,7 +849,6 @@ window.__ModuleLoader__.load({
         input.dispatchEvent(new Event('input', { bubbles: true }))
         setTimeout(() => {
           if (!form.isConnected) return
-          // Explicit one-shot bypass flag so our capture handler lets the native submit through.
           form.dataset.lanDirectPass = '1'
           const btn = form.querySelector('button[type="submit"]')
           if (btn) btn.click()
@@ -842,75 +856,79 @@ window.__ModuleLoader__.load({
         }, 0)
       }
 
-      const isSidebarBrowserForm = form => {
-        if (!form || form.tagName !== 'FORM') return false
-        const input = form.querySelector('input')
-        const submitBtn = form.querySelector('button[type="submit"]')
-        if (!input || !submitBtn) return false
-        if (!(input.spellCheck === false || input.getAttribute('spellcheck') === 'false')) return false
-        return form.querySelectorAll('button').length >= 4
+      const handleLanInput = (form, input, event) => {
+        if (form.dataset.lanDirectPass === '1') { delete form.dataset.lanDirectPass; return false }
+        if (!isLanBarDirectEnabled()) return false
+        const target = normalizeLanAddressInput(input.value)
+        if (!target) return false
+
+        // Deduplicate keydown + subsequent submit from a single Enter gesture.
+        const now = Date.now()
+        if (Number(form.dataset.lanHandledAt || 0) > now - 800) {
+          stopEvent(event)
+          return true
+        }
+        form.dataset.lanHandledAt = String(now)
+        stopEvent(event)
+
+        if (isHostMachineBrowser()) {
+          writeInputAndSubmit(form, input, target)
+          showToast('本机直连访问内网地址', true)
+          return true
+        }
+
+        if (form.dataset.lanTunnelBusy === '1') return true
+        form.dataset.lanTunnelBusy = '1'
+        showToast('正在通过内网隧道连接…', true)
+
+        fetch('/__tunnel-console/action', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'lan-link', args: [target, '120', 'long'] }),
+        })
+          .then(r => r.json())
+          .then(result => {
+            delete form.dataset.lanTunnelBusy
+            if (!result || result.kind !== 'success') throw new Error(result?.text || '内网隧道连接失败')
+            let data = null
+            try { data = JSON.parse(result.text) } catch {}
+            const nextUrl = data?.enterUrl || data?.url
+            if (!nextUrl) throw new Error('内网隧道地址为空')
+            writeInputAndSubmit(form, input, nextUrl)
+          })
+          .catch(error => {
+            delete form.dataset.lanTunnelBusy
+            showToast(`内网连接失败：${error?.message ?? String(error)}`, false)
+          })
+        return true
+      }
+
+      const onKeyDownCapture = event => {
+        try {
+          if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return
+          const input = event.target
+          if (!isSidebarAddressInput(input)) return
+          const form = input.form || input.closest('form')
+          handleLanInput(form, input, event)
+        } catch {}
       }
 
       const onSubmitCapture = event => {
         try {
           const form = event.target
-          // One-shot pass-through for the programmatic re-submit we trigger below.
-          if (form?.dataset?.lanDirectPass === '1') {
-            delete form.dataset.lanDirectPass
-            return
-          }
-          if (!isLanBarDirectEnabled()) return
-          if (!isSidebarBrowserForm(form)) return
+          if (!form || form.tagName !== 'FORM') return
           const input = form.querySelector('input')
-          const target = normalizeLanAddressInput(input.value)
-          if (!target) return
-
-          // Stop sidebar's own handler from turning 127.0.0.1:xxxx into https://127.0.0.1:xxxx.
-          event.preventDefault()
-          event.stopPropagation()
-          event.stopImmediatePropagation?.()
-
-          // On the host machine itself (local loopback web UI or Desktop webview):
-          // open http://127.0.0.1:... DIRECTLY — never route local traffic through HTTPS tunnel.
-          if (isHostMachineBrowser()) {
-            writeInputAndSubmit(form, input, target)
-            showToast('本机直连访问内网地址', true)
-            return
-          }
-
-          // Remote browser accessing DSH over the Internet: use the tunnel enterUrl
-          // (supported by every LAN proxy version: sets session cookie, 302 -> clean URL).
-          if (form.dataset.lanTunnelBusy === '1') return
-          form.dataset.lanTunnelBusy = '1'
-          showToast('正在通过内网隧道连接…', true)
-
-          fetch('/__tunnel-console/action', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'lan-link', args: [target, '120', 'long'] }),
-          })
-            .then(r => r.json())
-            .then(result => {
-              delete form.dataset.lanTunnelBusy
-              if (!result || result.kind !== 'success') throw new Error(result?.text || '内网隧道连接失败')
-              let data = null
-              try { data = JSON.parse(result.text) } catch {}
-              // Prefer enterUrl (ticket -> cookie -> 302 clean URL) — compatible with all proxy builds.
-              const nextUrl = data?.enterUrl || data?.url
-              if (!nextUrl) throw new Error('内网隧道地址为空')
-              writeInputAndSubmit(form, input, nextUrl)
-            })
-            .catch(error => {
-              delete form.dataset.lanTunnelBusy
-              showToast(`内网连接失败：${error?.message ?? String(error)}`, false)
-            })
+          if (!isSidebarAddressInput(input)) return
+          handleLanInput(form, input, event)
         } catch {}
       }
 
-      document.addEventListener('submit', onSubmitCapture, true)
+      eventRoot.addEventListener('keydown', onKeyDownCapture, true)
+      eventRoot.addEventListener('submit', onSubmitCapture, true)
       return () => {
-        document.removeEventListener('submit', onSubmitCapture, true)
+        eventRoot.removeEventListener('keydown', onKeyDownCapture, true)
+        eventRoot.removeEventListener('submit', onSubmitCapture, true)
         if (toastTimer) clearTimeout(toastTimer)
         try { toastEl?.remove() } catch {}
       }
