@@ -8,7 +8,7 @@
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-**当前版本：1.2.18**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+**当前版本：1.2.19**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
 
 ## 新用户：一键配置
 
@@ -74,6 +74,15 @@ pnpm add dsh-tunnel-console
 - **脱敏诊断包导出**：在「高级 / 诊断」→「运行配置（诊断）」点击「导出诊断包（脱敏）」，或执行 `diagnostics-export`。导出 JSON 包含版本、协议设置、健康状态摘要、最近健康事件、活跃连接节点（colo）、代理日志尾部与配置摘要；**自动剔除所有 token、`token=` 参数、Cookie 与长编码串**。
 
 ## 内网自由访问（动态 HTTP 代理，v1.2.18）
+
+### 内网门户（v1.2.19）：打开一次，免逐个输入与生成链接
+
+- **一次认证、自由浏览**：在「内网自由访问」卡片点击 **「打开内网门户（免逐个输入）」**（或执行 `lan-portal`），通过一次性票据换取会话 Cookie（HMAC 二级上限默认 120 分钟，底层每 3 秒复验 DSH 会话 Cookie——注销或重启宿主立即失效）。
+- **像普通浏览器一样输地址**：门户页面顶部地址栏直接输入 `192.168.1.50:8080` 或 `127.0.0.1:3000/admin` 回车即可（内部经 `/go?to=` 302 到 `/http/<host>:<port>/...`，**URL 不带令牌**，鉴权走会话 Cookie）。
+- **自动发现与一键打开**：门户自动列出宿主机正在监听的常见服务端口（排除系统/代理端口，45 秒缓存，也可点刷新）；插件卡片下方也会直接列出前几个监听端口快捷按钮，**点一下即可打开**。门户还带浏览器本地保存的「最近访问」与「收藏夹（☆）」。
+- **令牌链接自动续 Cookie**：任何带有效 `__dsh_lan` 的请求响应都会自动种下 `dsh_lan` 会话 Cookie，后续跳转无需再在 URL 里带令牌。
+
+新增命令：`lan-portal`（签发门户 Cookie 票据链接，owner 限定）、`lan-discover [force]`（查询本机发现的服务端口列表）。
 
 设计来源：`docs/lan-access-design.zh.md`（方案 B：单条固定 ingress + 宿主机动态代理）。因为 v1.2.10–v1.2.17 已被其它计划项占用，本功能按当前主线版本号发布为 **1.2.18**（接口与命令名称与文档一致）。
 

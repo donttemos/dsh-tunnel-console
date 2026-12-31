@@ -115,7 +115,12 @@ window.__ModuleLoader__.load({
     "hlHealthy": "Healthy",
     "hlRecovering": "Connecting…",
     "lanTitle": "LAN Free Access",
-    "lanSub": "Single lan.<domain> entry through a session-bound local HTTP proxy. Reach any private host reachable by this machine without extra DNS.",
+    "lanOpenPortal": "Open LAN portal (no per-site input)",
+    "lanOpenPortalHint": "One click: browse any private address or click discovered services freely.",
+    "lanPortalOpenedHint": "LAN portal opened ({host}) — session cookie active, enter addresses freely.",
+    "lanDiscoveredLabel": "Discovered listening ports on this machine (one-click open):",
+    "lanGenerateOnly": "Create link only",
+    "lanSub": "One click: browse any private address or click discovered services freely.",
     "lanProxyRunning": "LAN proxy running",
     "lanNotConfigured": "LAN entry not configured",
     "lanPlaceholder": "http://127.0.0.1:3000 or 192.168.1.50:8080/admin",
@@ -417,7 +422,12 @@ window.__ModuleLoader__.load({
     "hlHealthy": "运行健康",
     "hlRecovering": "重连中",
     "lanTitle": "内网自由访问",
-    "lanSub": "单条 lan.<domain> 入口配合宿主机动态代理，绑定当前登录会话即可访问宿主机可达的内网地址，无需逐个配置 DNS。",
+    "lanOpenPortal": "打开内网门户（免逐个输入）",
+    "lanOpenPortalHint": "点一次即可像浏览器一样直接输入任意内网地址，或点自动发现的服务一键打开。",
+    "lanPortalOpenedHint": "内网门户已打开（{host}）：会话 Cookie 已生效，可直接输入内网地址自由访问。",
+    "lanDiscoveredLabel": "本机正在监听的服务端口（点击一键打开）：",
+    "lanGenerateOnly": "仅生成链接",
+    "lanSub": "点一次即可像浏览器一样直接输入任意内网地址，或点自动发现的服务一键打开。",
     "lanProxyRunning": "内网代理运行中",
     "lanNotConfigured": "内网入口未配置",
     "lanPlaceholder": "http://127.0.0.1:3000 或 192.168.1.50:8080/admin",
@@ -612,7 +622,7 @@ window.__ModuleLoader__.load({
         const controller = new AbortController()
         const timeoutMs = name === 'cf-update' || name === 'cf-install force' ? 120000
           : name === 'plugin-update' || name === 'proxy-generate' ? 60000
-            : name === 'protocol-switch' || name === 'tunnel-health-check' || name === 'lan-link' ? 30000
+            : name === 'protocol-switch' || name === 'tunnel-health-check' || name === 'lan-link' || name === 'lan-portal' ? 30000
               : name === 'lan-setup' || name === 'lan-proxy-restart' ? 60000 : 12000
         const timer = setTimeout(() => controller.abort(), timeoutMs)
         try {
@@ -735,35 +745,52 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function LanAccessCard({ status, busy, onCallAction, t }) {
+    function LanAccessCard({ status, busy, onCallAction, onOpenUrl, t }) {
       const lan = status?.lanProxy ?? {}
       const [lanInput, setLanInput] = useState('')
       const [minutes, setMinutes] = useState('10')
       const [generated, setGenerated] = useState(null)
       const [copied, setCopied] = useState(false)
       const [hint, setHint] = useState('')
+      const [services, setServices] = useState([])
 
-      const generateAndOpen = async openWindow => {
+      useEffect(() => {
+        let alive = true
+        void onCallAction('lan-discover', { silent: true }).then(text => {
+          try { const list = JSON.parse(text); if (alive && Array.isArray(list)) setServices(list.slice(0, 8)) } catch {}
+        }).catch(() => {})
+        return () => { alive = false }
+      }, [])
+
+      const openPortal = async () => {
+        const text = await onCallAction('lan-portal', { silent: true })
+        let data = null
+        try { data = JSON.parse(text) } catch {}
+        if (!data?.url) { setHint(String(text || t('errorPrefix'))); return }
+        setHint(t('lanPortalOpenedHint', { host: data.hostname || '' }))
+        onOpenUrl(data.url)
+      }
+
+      const openService = async svcUrl => {
+        const text = await onCallAction(`lan-link ${svcUrl} ${minutes}`, { silent: true })
+        let data = null
+        try { data = JSON.parse(text) } catch {}
+        if (data?.url) { setGenerated({ url: data.url }); onOpenUrl(data.enterUrl || data.url) }
+        else setHint(String(text || ''))
+      }
+
+      const generateOnly = async () => {
         const raw = String(lanInput || '').trim()
         if (!raw) { setHint(t('lanNeedInput')); return }
         const cleanInput = raw.replace(/\s+/g, '')
-        let blankWin = null
-        if (openWindow) {
-          try { blankWin = window.open('about:blank', '_blank') } catch {}
-        }
-        const text = await onCallAction(`lan-link ${cleanInput} ${minutes}`)
+        const text = await onCallAction(`lan-link ${cleanInput} ${minutes}`, { silent: true })
         let data = null
         try { data = JSON.parse(text) } catch {}
         const link = data?.url || (String(text).startsWith('http') ? String(text).trim() : '')
-        const enterLink = data?.enterUrl || link
-        if (!link) { setHint(String(text || t('errorPrefix'))); if (blankWin) blankWin.close(); return }
-        setGenerated({ url: link, enterUrl: enterLink, minutes: data?.expiresInMinutes || minutes })
+        if (!link) { setHint(String(text || t('errorPrefix'))); return }
+        setGenerated({ url: link, enterUrl: data?.enterUrl || link })
         setCopied(false)
         setHint(t('lanGeneratedHint', { min: data?.expiresInMinutes || minutes }))
-        if (openWindow) {
-          if (blankWin) { blankWin.location.href = enterLink }
-          else { try { window.open(enterLink, '_blank', 'noopener,noreferrer') } catch {} }
-        }
       }
 
       const copyLink = async () => {
@@ -787,13 +814,28 @@ window.__ModuleLoader__.load({
             h(Badge, { ok: Boolean(lan.running) }, lan.running ? `${t('lanProxyRunning')} · ${lan.port || ''}` : (lan.enabled ? t('svcStopped') : t('lanNotConfigured'))),
           ),
         ),
+        h('div', { style: { ...styles.row, marginBottom: 8 } },
+          h('button', { style: styles.button, disabled: !!busy, onClick: () => void openPortal() }, t('lanOpenPortal')),
+          h('span', { style: { ...styles.hint, margin: 0 } }, t('lanOpenPortalHint')),
+        ),
+        services.length ? h('div', { style: { marginBottom: 8 } },
+          h('div', { style: { ...styles.hint, marginBottom: 4 } }, t('lanDiscoveredLabel')),
+          h('div', { style: { ...styles.row, gap: 6 } },
+            ...services.map(svc => h('button', {
+              key: svc.port,
+              style: styles.ghost,
+              disabled: !!busy,
+              onClick: () => void openService(`http://127.0.0.1:${svc.port}/`),
+            }, `:${svc.port}`)),
+          ),
+        ) : null,
         h('div', { style: { ...styles.row, gap: 8 } },
           h('input', {
-            style: { ...styles.input, flex: 1, minWidth: 200 },
+            style: { ...styles.input, flex: 1, minWidth: 180 },
             value: lanInput,
             placeholder: t('lanPlaceholder'),
             onChange: e => setLanInput(e.target.value),
-            onKeyDown: e => { if (e.key === 'Enter') void generateAndOpen(true) },
+            onKeyDown: e => { if (e.key === 'Enter') void generateOnly() },
           }),
           h('select', {
             value: minutes, onChange: e => setMinutes(e.target.value),
@@ -801,12 +843,11 @@ window.__ModuleLoader__.load({
           },
             ...['5', '10', '15'].map(m => h('option', { key: m, value: m }, `${m} min`)),
           ),
-          h('button', { style: styles.button, disabled: !!busy, onClick: () => void generateAndOpen(true) }, t('lanGenerateOpen')),
+          h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void generateOnly() }, t('lanGenerateOnly')),
           h('button', { style: styles.ghost, disabled: !!busy || !generated?.url, onClick: () => void copyLink() }, copied ? t('lanCopiedShort') : t('lanCopy')),
         ),
         generated ? h('div', { style: { ...styles.text, marginTop: 8 } },
           h('div', { style: { ...styles.mono, wordBreak: 'break-all', fontSize: 11 } }, generated.url),
-          h('div', { style: styles.hint }, t('lanPasteSidebarHint')),
         ) : null,
         h('div', { style: { ...styles.row, marginTop: 8 } },
           h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void onCallAction('lan-setup') }, t('lanSetupBtn')),
@@ -1552,9 +1593,10 @@ window.__ModuleLoader__.load({
           status,
           busy,
           t,
-          onCallAction: async action => {
+          onOpenUrl: url => { try { window.open(url, '_blank', 'noopener,noreferrer') } catch {} },
+          onCallAction: async (action, opts = {}) => {
             const text = await call(ctx, sessionId, action, t)
-            if (!action.startsWith('lan-link')) {
+            if (!opts.silent && action !== 'lan-link') {
               await refresh(true)
               if (text && !String(text).trim().startsWith('{')) setMessage(text)
             }

@@ -250,7 +250,7 @@
     "diagExport": "导出诊断包（脱敏）",
     "diagExported": "脱敏诊断包已下载（不含 token）",
     "lanTitle": "内网自由访问",
-    "lanSub": "单条 lan.<domain> 入口配合宿主机动态代理，绑定当前登录会话即可访问宿主机可达的内网地址，无需逐个配置 DNS。",
+    "lanSub": "点一次即可像浏览器一样直接输入任意内网地址，或点自动发现的服务一键打开。",
     "lanProxyRunning": "内网代理运行中",
     "lanNotConfigured": "内网入口未配置",
     "lanPlaceholder": "http://127.0.0.1:3000 或 192.168.1.50:8080/admin",
@@ -267,6 +267,11 @@
     "lanStop": "停止内网代理",
     "lanRotate": "轮换密钥",
     "lanRotateConfirm": "确认轮换内网代理签名密钥？所有已生成的内网链接与票据将立即失效。",
-    "lanRisk": "安全说明：令牌为 HMAC 签名并绑定当前存活的 DSH owner 会话，目标严格限制为内网 IP 网段（公网地址一律 403）。请勿外传链接，建议叠加 Cloudflare Access 保护。"
+    "lanRisk": "安全说明：令牌为 HMAC 签名并绑定当前存活的 DSH owner 会话，目标严格限制为内网 IP 网段（公网地址一律 403）。请勿外传链接，建议叠加 Cloudflare Access 保护。",
+    "lanOpenPortal": "打开内网门户（免逐个输入）",
+    "lanOpenPortalHint": "点一次即可像浏览器一样直接输入任意内网地址，或点自动发现的服务一键打开。",
+    "lanPortalOpenedHint": "内网门户已打开（{host}）：会话 Cookie 已生效，可直接输入内网地址自由访问。",
+    "lanDiscoveredLabel": "本机正在监听的服务端口（点击一键打开）：",
+    "lanGenerateOnly": "仅生成链接"
   }
 }

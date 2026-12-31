@@ -250,7 +250,7 @@
     "diagExport": "Export diagnostics (redacted)",
     "diagExported": "Redacted diagnostics JSON downloaded (no tokens included)",
     "lanTitle": "LAN Free Access",
-    "lanSub": "Single lan.<domain> entry through a session-bound local HTTP proxy. Reach any private host reachable by this machine without extra DNS.",
+    "lanSub": "One click: browse any private address or click discovered services freely.",
     "lanProxyRunning": "LAN proxy running",
     "lanNotConfigured": "LAN entry not configured",
     "lanPlaceholder": "http://127.0.0.1:3000 or 192.168.1.50:8080/admin",
@@ -267,6 +267,11 @@
     "lanStop": "Stop proxy",
     "lanRotate": "Rotate secret",
     "lanRotateConfirm": "Rotate local LAN proxy signing secret? All existing LAN links and tickets will stop working immediately.",
-    "lanRisk": "Security: tokens are HMAC-signed and bound to your live DSH owner session, and targets are restricted to private IP ranges only (public targets return 403). Keep links private and consider adding Cloudflare Access."
+    "lanRisk": "Security: tokens are HMAC-signed and bound to your live DSH owner session, and targets are restricted to private IP ranges only (public targets return 403). Keep links private and consider adding Cloudflare Access.",
+    "lanOpenPortal": "Open LAN portal (no per-site input)",
+    "lanOpenPortalHint": "One click: browse any private address or click discovered services freely.",
+    "lanPortalOpenedHint": "LAN portal opened ({host}) — session cookie active, enter addresses freely.",
+    "lanDiscoveredLabel": "Discovered listening ports on this machine (one-click open):",
+    "lanGenerateOnly": "Create link only"
   }
 }

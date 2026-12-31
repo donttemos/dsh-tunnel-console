@@ -8,7 +8,7 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.18** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.19** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
 
 ## New users: one-click setup
 
@@ -74,6 +74,14 @@ Restart or reload the plugin and enable `dsh-tunnel-console` after installation.
 - **Redacted diagnostics bundle**: click “Export diagnostics (redacted)” in Advanced / Runtime config, or run `diagnostics-export`. Exports a JSON containing version, protocol settings, health summary, recent health events, active-connection colos, proxy log tail and config summary with all tokens, `token=` params, cookies and long encoded strings stripped.
 
 ## LAN free access (dynamic HTTP proxy, v1.2.18)
+
+### LAN portal (v1.2.19): open once, browse without per-site input
+
+- **Authenticate once**: click **“Open LAN portal (no per-site input)”** (or run `lan-portal`) to exchange a one-time ticket for a session cookie (secondary HMAC ceiling defaults to 120 min, with DSH session cookie re-verified every 3s — logout or host restart revokes immediately).
+- **Browser-like address bar**: type `192.168.1.50:8080` or `127.0.0.1:3000/admin` and press Enter. It goes through `/go?to=` (302 to `/http/<host>:<port>/...` with **no token in the URL** — cookie authenticates).
+- **Auto-discovery + favorites**: the portal lists common listening service ports on the host automatically (45s cache), with one-click cards, plus localStorage “Recent” and “Favorites (☆)”. The plugin card also shows one-click chips for discovered ports. Any valid `__dsh_lan` request also plants a `dsh_lan` session cookie automatically.
+
+New commands: `lan-portal` (owner-only portal ticket URL) and `lan-discover [force]`.
 
 Implements `docs/lan-access-design.zh.md` (Plan B: one fixed ingress + local dynamic proxy). Since v1.2.10–v1.2.17 were taken by other plan items, this ships as **1.2.18** with the exact command names from the spec.
 

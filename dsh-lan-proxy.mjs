@@ -356,6 +356,43 @@ function stripCspFrameAncestors(csp) {
   return String(csp).split(';').map(d => d.trim()).filter(d => d && !/^frame-ancestors\b/i.test(d)).join('; ')
 }
 
+
+function sessionCookieFor(token) {
+  const local = verifyLocalHmac(token, readSecret())
+  const maxAge = Math.max(60, Math.floor(((local?.expMs ?? (Date.now() + 600000)) - Date.now()) / 1000))
+  return `${COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=${maxAge}`
+}
+
+function appendCookieHeader(headers, cookieStr) {
+  const prior = headers['set-cookie']
+  headers['set-cookie'] = prior ? [...(Array.isArray(prior) ? prior : [prior]), cookieStr] : [cookieStr]
+}
+
+function fetchPortalServices() {
+  return new Promise(resolve => {
+    const verifyPort = readVerifyPort()
+    if (!verifyPort) { resolve([]); return }
+    const payload = Buffer.from(JSON.stringify({ kind: 'services' }), 'utf8')
+    const req = http.request({
+      host: '127.0.0.1', port: verifyPort, path: '/portal-services', method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(payload.length) },
+      timeout: 6000, agent: verifyAgent,
+    }, res => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', chunk => { if (body.length < 131072) body += chunk })
+      res.on('end', () => {
+        try { const data = JSON.parse(body); resolve(Array.isArray(data?.services) ? data.services : []) } catch { resolve([]) }
+      })
+    })
+    req.on('timeout', () => req.destroy())
+    req.on('error', () => resolve([]))
+    req.end(payload)
+  })
+}
+
+const PORTAL_HTML = "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>DSH 内网门户</title>\n<style>\n*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;background:#0f141b;color:#e6edf3;padding:20px;line-height:1.5}\n.wrap{max-width:880px;margin:0 auto}h1{font-size:20px;margin:0 0 4px}p.sub{opacity:.65;font-size:13px;margin:0 0 16px}\n.bar{display:flex;gap:8px;margin-bottom:16px}input{flex:1;padding:10px 12px;border-radius:8px;border:1px solid #30363d;background:#161b22;color:#e6edf3;font-size:14px}input:focus{outline:none;border-color:#58a6ff}\nbutton,.btn{cursor:pointer;padding:10px 14px;border-radius:8px;border:1px solid #30363d;background:#21262d;color:#e6edf3;font-size:13px;text-decoration:none;display:inline-flex;align-items:center;gap:6px}\nbutton.primary{background:#1f6feb;border-color:#1f6feb;color:#fff;font-weight:600}\nsection{margin:18px 0}h2{font-size:14px;opacity:.85;margin:0 0 10px;display:flex;align-items:center;justify-content:space-between}\n.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}\n.card{padding:12px;border-radius:10px;background:#161b22;border:1px solid #30363d;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;transition:border-color .15s}\n.card:hover{border-color:#58a6ff}.meta{min-width:0}.t{font-size:13px;font-weight:600}.u{font-size:11px;opacity:.6;font-family:monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.star{background:transparent;border:0;color:#8b949e;padding:2px 6px;font-size:15px}.star.on{color:#f2cc60}\n.empty{opacity:.55;font-size:12px;padding:10px 0}.note{font-size:12px;opacity:.6;margin-top:20px;border-top:1px solid #21262d;padding-top:12px}\n.err{color:#ff7b72;font-size:12px;margin-top:6px;min-height:18px}\n</style></head><body><div class=\"wrap\">\n<h1>DSH 内网门户</h1>\n<p class=\"sub\">已绑定当前 DSH 登录会话：直接输入内网地址或点击下方服务即可访问，无需逐个生成链接。</p>\n<div class=\"bar\"><input id=\"addr\" placeholder=\"输入内网地址，如 192.168.1.50:8080 或 127.0.0.1:3000/admin\" autofocus>\n<button class=\"primary\" id=\"goBtn\">前往</button></div>\n<div class=\"err\" id=\"err\"></div>\n<section><h2>本机内网服务（自动发现）<button id=\"reloadSvc\" style=\"padding:3px 8px;font-size:11px\">刷新</button></h2><div class=\"grid\" id=\"svcGrid\"><div class=\"empty\">正在发现本机服务…</div></div></section>\n<section><h2>收藏夹</h2><div class=\"grid\" id=\"favGrid\"></div></section>\n<section><h2>最近访问</h2><div class=\"grid\" id=\"recentGrid\"></div></section>\n<div class=\"note\">安全说明：仅允许访问内网 IP 网段（公网地址会被拒绝）。会话失效或 DSH 退出登录后自动关闭访问权限。</div>\n</div>\n<script>\n(function(){\n  var errEl=document.getElementById(\"err\"), input=document.getElementById(\"addr\");\n  function getLS(k,d){try{return JSON.parse(localStorage.getItem(k)||JSON.stringify(d))}catch(e){return d}}\n  function setLS(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}\n  function norm(t){t=(t||\"\").trim();if(!t)throw new Error(\"请输入内网地址\");t=t.replace(/\\s+/g,\"\");if(!/^https?:\\/\\//i.test(t))t=\"http://\"+t;return t}\n  function displayUrl(t){try{var u=new URL(norm(t));return u.host+(u.pathname&&u.pathname!==\"/\"?u.pathname:\"\")}catch(e){return t}}\n  function go(raw){try{var t=norm(raw);errEl.textContent=\"\";var recent=getLS(\"lan_recent\",[]).filter(function(x){return x!==t});recent.unshift(t);setLS(\"lan_recent\",recent.slice(0,12));location.href=\"/go?to=\"+encodeURIComponent(t)}catch(e){errEl.textContent=e.message||String(e)}}\n  document.getElementById(\"goBtn\").onclick=function(){go(input.value)};\n  input.addEventListener(\"keydown\",function(e){if(e.key===\"Enter\")go(input.value)});\n  function card(label,urlText,rawTarget,isFav){\n    var d=document.createElement(\"div\");d.className=\"card\";d.onclick=function(){go(rawTarget)};\n    var m=document.createElement(\"div\");m.className=\"meta\";\n    var a=document.createElement(\"div\");a.className=\"t\";a.textContent=label;\n    var b=document.createElement(\"div\");b.className=\"u\";b.textContent=urlText;m.appendChild(a);m.appendChild(b);\n    var s=document.createElement(\"button\");s.className=\"star\"+(isFav?\" on\":\"\");s.textContent=isFav?\"★\":\"☆\";s.title=\"收藏\";\n    s.onclick=function(e){e.stopPropagation();var f=getLS(\"lan_fav\",[]),exists=f.some(function(x){return x.target===rawTarget});if(exists)f=f.filter(function(x){return x.target!==rawTarget});else f.unshift({label:label,url:urlText,target:rawTarget});setLS(\"lan_fav\",f);renderLists()};\n    d.appendChild(m);d.appendChild(s);return d;\n  }\n  function renderLists(){\n    var f=getLS(\"lan_fav\",[]),r=getLS(\"lan_recent\",[]),fg=document.getElementById(\"favGrid\"),rg=document.getElementById(\"recentGrid\");fg.innerHTML=\"\";rg.innerHTML=\"\";\n    if(!f.length)fg.innerHTML='<div class=\"empty\">点击卡片右上角 ☆ 收藏常用服务</div>';\n    f.forEach(function(x){fg.appendChild(card(x.label||displayUrl(x.target),x.url||x.target,x.target,true))});\n    if(!r.length)rg.innerHTML='<div class=\"empty\">暂无最近访问记录</div>';\n    r.forEach(function(u){rg.appendChild(card(displayUrl(u),u,u,false))});\n  }\n  function loadSvc(){\n    fetch(\"/__dsh/portal-services\",{cache:\"no-store\"}).then(function(r){return r.json()}).then(function(j){\n      var g=document.getElementById(\"svcGrid\");g.innerHTML=\"\";\n      var list=(j&&j.services)||[];if(!list.length){g.innerHTML='<div class=\"empty\">暂未自动发现常见内网服务，可在上方地址栏直接输入地址访问</div>';return}\n      list.forEach(function(s){g.appendChild(card(s.label||(\"端口 \"+s.port),\"http://\"+s.host+\":\"+s.port,\"http://\"+s.host+\":\"+s.port+\"/\",false))});\n    }).catch(function(){document.getElementById(\"svcGrid\").innerHTML='<div class=\"empty\">服务发现暂不可用，可直接输入地址访问</div>'});\n  }\n  document.getElementById(\"reloadSvc\").onclick=loadSvc;renderLists();loadSvc();\n})();\n</script></body></html>"
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost')
@@ -367,7 +404,7 @@ const server = http.createServer(async (req, res) => {
         return
       }
       let dest = url.searchParams.get('to') || '/'
-      if (!/^\/(http|https)\/[^/]+/.test(dest)) dest = '/'
+      if (dest !== '/' && !/^\/(http|https)\/[^/]+/.test(dest)) dest = '/'
       const maxAge = Math.max(60, Math.floor((verifyLocalHmac(sessionToken, readSecret())?.expMs ?? (Date.now() + 600000)) / 1000 - Date.now() / 1000))
       res.writeHead(302, {
         location: dest,
@@ -382,6 +419,54 @@ const server = http.createServer(async (req, res) => {
     const okToken = await verifyTokenWithPlugin(token)
     if (!okToken) {
       sendText(res, 401, 'lan-token-required')
+      return
+    }
+
+    const { fromQuery } = extractTokenFromRequest(req)
+
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/__dsh/portal')) {
+      const html = PORTAL_HTML
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'content-length': String(Buffer.byteLength(html)),
+        'cache-control': 'no-store',
+        ...(fromQuery ? { 'set-cookie': sessionCookieFor(token) } : {}),
+      })
+      res.end(html)
+      return
+    }
+
+    if (req.method === 'GET' && url.pathname === '/__dsh/portal-services') {
+      const services = await fetchPortalServices()
+      const body = JSON.stringify({ ok: true, services })
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'content-length': String(Buffer.byteLength(body)),
+        'cache-control': 'no-store',
+        ...(fromQuery ? { 'set-cookie': sessionCookieFor(token) } : {}),
+      })
+      res.end(body)
+      return
+    }
+
+    if (req.method === 'GET' && url.pathname === '/go') {
+      const rawTo = String(url.searchParams.get('to') || '').trim().replace(/\s+/g, '')
+      const withScheme = /^https?:\/\//i.test(rawTo) ? rawTo : `http://${rawTo}`
+      let parsed
+      try { parsed = new URL(withScheme) } catch { sendText(res, 400, 'invalid-target'); return }
+      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) {
+        sendText(res, 400, 'invalid-target'); return
+      }
+      const scheme = parsed.protocol === 'https:' ? 'https' : 'http'
+      const target = await validateTarget(scheme, parsed.host, readRuntimeInfo())
+      if (!target.ok) { sendText(res, target.status, target.code); return }
+      const location = target.prefix + (parsed.pathname || '/') + parsed.search
+      res.writeHead(302, {
+        location,
+        'cache-control': 'no-store',
+        ...(fromQuery ? { 'set-cookie': sessionCookieFor(token) } : {}),
+      })
+      res.end()
       return
     }
 
@@ -434,6 +519,7 @@ const server = http.createServer(async (req, res) => {
           delete headers['content-encoding']
           if (headers.location) headers.location = rewriteLocation(headers.location, target, target.prefix)
           if (headers['set-cookie']) headers['set-cookie'] = rewriteCookiePaths(headers['set-cookie'], target.prefix)
+      if (fromQuery && req.method !== 'HEAD') appendCookieHeader(headers, sessionCookieFor(token))
 
           const contentType = String(headers['content-type'] ?? '').toLowerCase()
           const isHtml = contentType.includes('text/html')
