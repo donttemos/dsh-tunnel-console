@@ -8,7 +8,10 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.27** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.28** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+
+- **True short-token expiry (v1.2.28)**: short-token logins no longer exchange for a 30-day DSH cookie. Browsers only hold a session cookie bounded by the code's remaining lifetime, and every HTTP request and WebSocket handshake re-checks expiry/active state. Expired, disabled or deleted codes immediately reject existing sessions on the next request (`401 short-token-expired-or-invalid`). Renewing extends sessions; recreating the same code cannot revive old cookies (cookies are bound to entry id). Long-token and device-pairing sessions are unaffected.
+
 
 - **Temporary links (v1.2.27)**: `temp-link-add [minutes] [note]` (default 30 min) generates shareable links `https://<primary-domain>/__temp/<secret>` via the “Temporary links” card (below Web access codes). Visitors receive only an `HttpOnly` session cookie (`dsh_temp`) and never see the long token or a 30-day `dsh-auth` cookie; upstream cookies stay in proxy memory and are injected per request (including WebSockets) with `dsh-auth` Set-Cookie stripped. Expiry, disable, or delete immediately revokes sessions (`401 temp-link-expired-or-invalid`). Commands: `temp-link-add` / `temp-link-list` / `temp-link-delete` / `temp-link-toggle` / `temp-link-renew`.
 

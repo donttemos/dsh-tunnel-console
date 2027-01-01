@@ -8,7 +8,10 @@
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-**当前版本：1.2.27**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+**当前版本：1.2.28**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+
+- **短令牌真过期（v1.2.28）**：修复短令牌登录后跳 `/?token=` 换取 30 天 `dsh-auth` Cookie、导致短码到期人还能继续进的问题。现在短令牌登录与临时链接采用同一套服务端会话代管：浏览器只拿到有效期等于短令牌剩余时间的 `dsh_short` Cookie（不含长期令牌、不留 30 天会话），每次 HTTP 请求与 WebSocket 握手都实时核对短令牌是否到期、停用或删除。**短码到期、停用或删除后，已打开的会话下一次请求立即返回 `401 short-token-expired-or-invalid` 并清除 Cookie**；续期会同步延长已有会话；删除后用相同码重建也不会让旧 Cookie 复活（Cookie 绑定短令牌条目 id）。通过长令牌或设备配对登录的会话不受影响。
+
 
 - **临时链接（v1.2.27）**：`temp-link-add [分钟] [备注]`（默认 30 分钟，支持 1–10080 分钟）生成形如 `https://<主域名>/__temp/<随机密钥>` 的临时免密链接，可在「临时链接」卡片一键生成、复制、续期、停用或删除（默认显示在「网页短令牌」卡片下方）。
   - **真过期、可吊销**：访客打开链接后只拿到插件签发的 `HttpOnly` 会话 Cookie（`dsh_temp`），**绝不会拿到长期令牌或 30 天的 `dsh-auth` Cookie**。上游 DSH 会话 Cookie 由源站代理在服务端内存里保管，并在每次请求（含 API 与 WebSocket）时注入上游，同时拦截上游下发的 `dsh-auth` Set-Cookie。

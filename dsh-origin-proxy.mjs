@@ -157,6 +157,7 @@ function shortState() {
   } catch {}
   const now = Date.now()
   return {
+    all: tokens,
     tokens: tokens.filter(item => item && item.active !== false && /^\d{5}$/.test(String(item.code)) && (!item.expiresAt || Date.parse(item.expiresAt) > now)),
   }
 }
@@ -181,6 +182,37 @@ function tokenForRequest(req, state) {
   const given = Buffer.from(sig)
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
   return state.tokens.find(item => item.code === code) || null
+}
+
+// True-expiry short-token sessions: cookie bound to a specific entry id + code,
+// while expiry is re-checked from the entry file on every request.
+function entryShortSignature(entry) {
+  return createHmac('sha256', SIGNING_SECRET).update(`short-session|${entry.id}|${entry.code}`).digest('hex')
+}
+
+function entryShortCookieValue(entry) {
+  return `${entry.id}.${entryShortSignature(entry)}`
+}
+
+function shortSessionForRequest(req, state) {
+  const raw = String(req.headers.cookie ?? '')
+  const part = raw.split(';').map(s => s.trim()).find(s => s.startsWith(`${COOKIE}=`))
+  if (!part) return { entry: null, badCookie: false }
+  let value
+  try { value = decodeURIComponent(part.slice(COOKIE.length + 1)) } catch { return { entry: null, badCookie: true } }
+  const dot = value.indexOf('.')
+  if (dot <= 0) return { entry: null, badCookie: true }
+  const id = value.slice(0, dot)
+  const sig = value.slice(dot + 1)
+  const entry = (state.all || []).find(item => String(item.id) === id)
+  if (!entry) return { entry: null, badCookie: true }
+  const expected = Buffer.from(entryShortSignature(entry), 'utf8')
+  const given = Buffer.from(sig, 'utf8')
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return { entry: null, badCookie: true }
+  if (entry.active === false || (entry.expiresAt && Date.parse(entry.expiresAt) <= Date.now())) {
+    return { entry: null, badCookie: true }
+  }
+  return { entry, cookieValue: value, badCookie: false }
 }
 
 // ---- Temporary access links (/__temp/<secret>) ----
@@ -215,6 +247,16 @@ function tempCookieHeader(link) {
 }
 
 const tempClearCookieHeader = () => `${TEMP_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`
+const shortClearCookieHeader = () => `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`
+
+function respondShortInvalid(req, res) {
+  res.writeHead(401, {
+    'content-type': 'text/plain; charset=utf-8',
+    'cache-control': 'no-store',
+    'set-cookie': shortClearCookieHeader(),
+  })
+  res.end('short-token-expired-or-invalid')
+}
 
 function tempSessionForRequest(req) {
   const raw = String(req.headers.cookie ?? '')
@@ -314,7 +356,7 @@ function respondTempInvalid(req, res) {
   res.end('temp-link-expired-or-invalid')
 }
 
-function forwardWithTempSession(req, res, link, cookiePair, allowRetry) {
+function forwardWithTempSession(req, res, cacheKey, cookiePair, allowRetry) {
   const up = http.request({
     hostname: TARGET_HOST,
     port: targetPort,
@@ -324,11 +366,11 @@ function forwardWithTempSession(req, res, link, cookiePair, allowRetry) {
   }, upRes => {
     if (upRes.statusCode === 401 && allowRetry && (req.method === 'GET' || req.method === 'HEAD')) {
       upRes.resume()
-      tempUpstreamCookies.delete(link.id)
+      tempUpstreamCookies.delete(cacheKey)
       mintUpstreamCookie((err, freshPair) => {
         if (err || !freshPair) { respondTempInvalid(req, res); return }
-        tempUpstreamCookies.set(link.id, freshPair)
-        forwardWithTempSession(req, res, link, freshPair, false)
+        tempUpstreamCookies.set(cacheKey, freshPair)
+        forwardWithTempSession(req, res, cacheKey, freshPair, false)
       })
       return
     }
@@ -447,7 +489,7 @@ function enableSecureCookiesOnResponse(req, res) {
 function loginPage(error = '', hasTokens = true) {
   const form = hasTokens
     ? `<form class="card" method="post" action="/__short-token/login">
-<h1>远程通道验证</h1><p>请输入 5 位限时短令牌。它和长令牌等效，仅在有效期内可用；也可以改用长令牌链接或在设备上完成配对授权，无需输入短令牌。</p>
+<h1>远程通道验证</h1><p>请输入 5 位限时短令牌。它仅在设定的有效期内可用，到期后会话自动失效；也可以改用长令牌链接或在设备上完成配对授权。</p>
 <input name="code" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="one-time-code" autofocus required>
 <button type="submit">验证并进入</button>
 ${error ? `<div class="error">${error}</div>` : ''}
@@ -476,8 +518,8 @@ function shortCardHtml(lang = 'zh', error = '') {
   return `<form id="short-token-form" action="/__short-token/login" method="post" aria-labelledby="short-token-title">` +
     `<h2 id="short-token-title">${zh ? '输入 5 位短令牌' : 'Enter a 5-digit access code'}</h2>` +
     `<p id="short-token-hint" class="hint">${zh
-    ? '可选的限时访问码，与长令牌等效；长令牌链接、设备配对授权和已登录的 DSH 会话无需输入短令牌。'
-    : 'Optional time-limited access code equivalent to the long token; long-token links, device pairing and existing DSH sessions do not need it.'}</p>` +
+    ? '限时访问码：到期后已建立的会话也会自动失效；长令牌链接、设备配对授权和已登录的长令牌会话无需输入短令牌。'
+    : 'Time-limited access code; sessions opened with it expire when the code expires. Long-token links, device pairing and existing DSH sessions do not need it.'}</p>` +
     `<input id="short-token" name="code" type="text" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="5 位数字" ` +
     `aria-describedby="short-token-hint short-token-error" ` +
     `required autocomplete="one-time-code" style="text-align:center;letter-spacing:6px;font-family:ui-monospace,Consolas,monospace">` +
@@ -522,18 +564,27 @@ function handleShortTokenRoute(req, res, state) {
         res.end()
         return
       }
-      const token = launchToken()
-      const target = token ? `/?token=${encodeURIComponent(token)}` : '/'
       const expiresAt = matched.expiresAt ? Date.parse(matched.expiresAt) : NaN
       const maxAge = Number.isFinite(expiresAt)
         ? Math.max(1, Math.floor((expiresAt - Date.now()) / 1000))
         : 86400
-      res.writeHead(302, {
-        location: target,
-        'set-cookie': `${COOKIE}=${encodeURIComponent(cookieValue(code))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`,
-        'cache-control': 'no-store',
+      // Never redirect to /?token=... (which would mint a 30-day dsh-auth cookie
+      // in the browser). Give only a short-lived dsh_short cookie; the proxy
+      // injects the server-held upstream cookie per request until expiry.
+      ensureUpstreamCookie('__short__', (err) => {
+        if (err) {
+          res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+          res.end('short-upstream-session-unavailable')
+          return
+        }
+        res.writeHead(302, {
+          location: '/',
+          'set-cookie': `${COOKIE}=${encodeURIComponent(entryShortCookieValue(matched))}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`,
+          'cache-control': 'no-store',
+          'referrer-policy': 'no-referrer',
+        })
+        res.end()
       })
-      res.end()
     })
     return true
   }
@@ -625,23 +676,34 @@ const server = http.createServer((req, res) => {
   if (handleShortTokenRoute(req, res, state)) return
   const url = new URL(req.url, 'http://localhost')
   const tempSession = tempSessionForRequest(req)
-  const hasOtherCredential = hasDshAuthCookie(req) || Boolean(tokenForRequest(req, state))
-  if (tempSession.badCookie && !hasOtherCredential) {
-    respondTempInvalid(req, res)
-    return
-  }
+  const shortSession = shortSessionForRequest(req, state)
   if (tempSession.link) {
     ensureUpstreamCookie(tempSession.link.id, (err, pair) => {
       if (err || !pair) { respondTempInvalid(req, res); return }
-      forwardWithTempSession(req, res, tempSession.link, pair, true)
+      forwardWithTempSession(req, res, tempSession.link.id, pair, true)
     })
+    return
+  }
+  if (shortSession.entry) {
+    ensureUpstreamCookie('__short__', (err, pair) => {
+      if (err || !pair) { respondShortInvalid(req, res); return }
+      forwardWithTempSession(req, res, '__short__', pair, true)
+    })
+    return
+  }
+  if (!hasDshAuthCookie(req) && (tempSession.badCookie || shortSession.badCookie)) {
+    const clear = []
+    if (tempSession.badCookie) clear.push(tempClearCookieHeader())
+    if (shortSession.badCookie) clear.push(shortClearCookieHeader())
+    res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'set-cookie': clear })
+    res.end(shortSession.badCookie ? 'short-token-expired-or-invalid' : 'temp-link-expired-or-invalid')
     return
   }
   // Optional short-token gate: only anonymous visitors are asked for a short
   // token when active short tokens exist. Long-token links, device pairing
   // paths and existing DSH sessions bypass it, so users may choose any one of
   // the three access methods (long token / short token / device pairing).
-  if (state.tokens.length > 0 && !bypassShortToken(req, url) && !tokenForRequest(req, state)) {
+  if (state.tokens.length > 0 && !bypassShortToken(req, url) && !shortSession.entry) {
     // The root HTML page always goes through to DSH so anonymous visitors can
     // choose freely between DSH's built-in login token, device pairing, or the
     // optional short-token card injected below. Non-page/API/asset requests
@@ -746,15 +808,15 @@ server.on('upgrade', (req, clientSocket, head) => {
   }
   const state = shortState()
   const tempWs = tempSessionForRequest(req)
+  const shortWs = shortSessionForRequest(req, state)
   const upgradeIp = clientIp(req)
   const cookieNames = String(req.headers.cookie ?? '').split(';').map(part => part.trim().split('=')[0]).filter(Boolean).join(',')
-  const upgradeToken = tokenForRequest(req, state)
-  if (tempWs.badCookie && !hasDshAuthCookie(req)) {
+  if (!hasDshAuthCookie(req) && !tempWs.link && !shortWs.entry && (tempWs.badCookie || shortWs.badCookie)) {
     clientSocket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
     clientSocket.destroy()
     return
   }
-  if (state.tokens.length > 0 && !tempWs.link && !bypassShortToken(req, new URL(req.url, 'http://localhost')) && !upgradeToken) {
+  if (state.tokens.length > 0 && !tempWs.link && !shortWs.entry && !bypassShortToken(req, new URL(req.url, 'http://localhost'))) {
     console.log(`upgrade denied short-token ip=${upgradeIp} cookies=${cookieNames || '-'}`)
     clientSocket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
     clientSocket.destroy()
@@ -822,6 +884,16 @@ server.on('upgrade', (req, clientSocket, head) => {
 }
   if (tempWs.link) {
     ensureUpstreamCookie(tempWs.link.id, (err, pair) => {
+      if (err || !pair) {
+        try { clientSocket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); clientSocket.destroy() } catch {}
+        return
+      }
+      openUpstream(tempUpstreamHeaders(req, pair))
+    })
+    return
+  }
+  if (shortWs.entry) {
+    ensureUpstreamCookie('__short__', (err, pair) => {
       if (err || !pair) {
         try { clientSocket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); clientSocket.destroy() } catch {}
         return
