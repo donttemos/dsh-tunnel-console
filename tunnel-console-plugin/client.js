@@ -992,6 +992,146 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function TempLinksCard({ status, busy, setBusy, setMessage, t, onRefresh }) {
+      const items = Array.isArray(status?.tempLinks) ? status.tempLinks : []
+      const [minutes, setMinutes] = useState('30')
+      const [note, setNote] = useState('')
+      const [created, setCreated] = useState(null)
+      const [copiedId, setCopiedId] = useState('')
+
+      const invoke = async (name, args) => {
+        const res = await fetch('/__tunnel-console/action', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: name, args }),
+        })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = await res.json()
+        if (data?.kind === 'error') throw new Error(data.text || '操作失败')
+        return data?.text ?? ''
+      }
+
+      const runAction = async fn => {
+        try {
+          setBusy('temp-links')
+          const r = await fn()
+          await onRefresh?.()
+          return r
+        } catch (error) {
+          setMessage(t('errorPrefix') + (error?.message ?? String(error)))
+          return null
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const addLink = () => void runAction(async () => {
+        const text = await invoke('temp-link-add', [String(minutes || '30'), String(note || '').trim()])
+        try {
+          const data = JSON.parse(text)
+          if (data?.url) setCreated(data)
+        } catch {}
+        setMessage(t('tempLinkCreated'))
+      })
+
+      const copyUrl = async (url, id = 'created') => {
+        try {
+          await navigator.clipboard.writeText(url)
+          setCopiedId(id)
+          setMessage(t('tempLinkCopied'))
+        } catch (error) {
+          setMessage(t('errorPrefix') + (error?.message ?? String(error)))
+        }
+      }
+
+      const remainText = sec => {
+        if (!sec || sec <= 0) return '—'
+        if (sec < 3600) return `${Math.max(1, Math.ceil(sec / 60))} min`
+        if (sec < 86400) return `${(sec / 3600).toFixed(1)} h`
+        return `${(sec / 86400).toFixed(1)} d`
+      }
+
+      return h('div', { style: styles.card },
+        h('div', { style: styles.cardHead },
+          h('div', null,
+            h('h3', { style: styles.title }, t('tempTitle')),
+            h('p', { style: styles.sub }, t('tempSub')),
+          ),
+        ),
+        h('div', { style: { ...styles.row, gap: 8 } },
+          h('label', { style: styles.field }, h('span', { style: styles.label }, t('tempMinutesLabel')),
+            h('input', {
+              style: { ...styles.input, width: 84 },
+              value: minutes,
+              inputMode: 'numeric',
+              onChange: e => setMinutes(e.target.value.replace(/\D/g, '')),
+            }),
+          ),
+          ...[['15', t('tempP15')], ['30', t('tempP30')], ['60', t('tempP60')], ['1440', t('tempP1D')]].map(([val, label]) =>
+            h('button', {
+              key: val,
+              style: minutes === val ? styles.button : styles.ghost,
+              disabled: !!busy,
+              onClick: () => setMinutes(val),
+            }, label),
+          ),
+          h('input', {
+            style: { ...styles.input, flex: 1, minWidth: 150 },
+            value: note,
+            placeholder: t('tempNotePlaceholder'),
+            onChange: e => setNote(e.target.value),
+            onKeyDown: e => { if (e.key === 'Enter' && minutes) addLink() },
+          }),
+          h('button', { style: styles.button, disabled: !!busy || !/^\d+$/.test(minutes) || Number(minutes) < 1, onClick: addLink }, t('tempGenerate')),
+        ),
+        created ? h('div', { style: { ...styles.toast, marginTop: 10 } },
+          h('div', { style: { fontSize: 11, opacity: .7, marginBottom: 4 } }, `${t('tempExpiresAt')}: ${new Date(created.expiresAt).toLocaleString()}`),
+          h('div', { style: { ...styles.mono, wordBreak: 'break-all', fontSize: 12 } }, created.url),
+          h('div', { style: { ...styles.row, marginTop: 6 } },
+            h('button', { style: styles.ghost, onClick: () => void copyUrl(created.url, 'created') }, copiedId === 'created' ? t('tempCopiedBtn') : t('tempCopyBtn')),
+            h('button', { style: styles.button, onClick: () => { try { window.open(created.url, '_blank', 'noopener,noreferrer') } catch {} } }, t('tempOpenBtn')),
+          ),
+        ) : null,
+        items.length
+          ? h('div', { style: styles.tableWrap, marginTop: 10 }, h('table', { style: styles.table },
+            h('thead', null, h('tr', null,
+              h('th', { style: styles.th }, t('tempThNote')),
+              h('th', { style: styles.th }, t('tempThExpires')),
+              h('th', { style: styles.th }, t('tempThStatus')),
+              h('th', { style: { ...styles.th, ...styles.actionCell } }, t('deviceThActions')),
+            )),
+            h('tbody', null, items.slice(0, 15).map(item => {
+              const usable = item.active && !item.expired
+              return h('tr', { key: item.id },
+                h('td', { style: styles.td }, item.note || '—'),
+                h('td', { style: { ...styles.td, ...styles.mono, fontSize: 11 } }, item.expiresAt ? `${new Date(item.expiresAt).toLocaleString()} (${remainText(item.secondsLeft)})` : '—'),
+                h('td', { style: styles.td },
+                  h(Badge, { ok: usable }, usable ? t('tempUsable') : (item.expired ? t('tempExpired') : t('tempDisabled'))),
+                ),
+                h('td', { style: { ...styles.td, ...styles.actionCell } },
+                  h('button', { style: styles.ghost, disabled: !!busy, onClick: () => void copyUrl(item.url, item.id) }, t('tempCopyBtn')),
+                  h('button', {
+                    style: styles.ghost, disabled: !!busy,
+                    onClick: () => void runAction(() => invoke('temp-link-renew', [item.id, '30'])),
+                  }, t('tempRenewBtn')),
+                  h('button', {
+                    style: styles.ghost, disabled: !!busy,
+                    onClick: () => void runAction(() => invoke('temp-link-toggle', [item.id, item.active ? 'off' : 'on'])),
+                  }, item.active ? t('tempDisableBtn') : t('tempEnableBtn')),
+                  h('button', {
+                    style: styles.danger, disabled: !!busy,
+                    onClick: () => { if (window.confirm(t('tempDeleteConfirm'))) void runAction(() => invoke('temp-link-delete', [item.id])) },
+                  }, t('tempDeleteBtn')),
+                ),
+              )
+            })),
+          ))
+          : h('div', { style: styles.empty }, t('tempEmpty')),
+        h('div', { style: styles.hint }, t('tempHint')),
+      )
+    }
+
     function LanAccessCard({ status, busy, onCallAction, onOpenUrl, t }) {
       const lan = status?.lanProxy ?? {}
       const [lanInput, setLanInput] = useState('')
@@ -1947,6 +2087,14 @@ window.__ModuleLoader__.load({
             : h('div', { style: styles.empty }, t('shortEmpty')),
           h('div', { style: styles.hint }, t('shortHint')),
         ),
+        h(TempLinksCard, {
+          status,
+          busy,
+          setBusy,
+          setMessage,
+          t,
+          onRefresh: () => refresh(true),
+        }),
 
         showAdvanced ? h(React.Fragment, null,
         h('div', { style: styles.card },
