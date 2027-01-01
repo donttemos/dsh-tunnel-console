@@ -8,7 +8,11 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.25** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.26** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+
+## Security fix in v1.2.26 (old long-token links)
+
+Fixed old/rotated long-token links still letting a browser into the web app. Root cause: once a browser held an unexpired `dsh-auth` cookie, DSH's `authorizeIndex` answered `/?token=<anything>` with a 303 to `./` using the existing cookie, and the local proxy bypassed the short-token gate for any `?token=`. The proxy now verifies with constant-time comparison that a `token` query value exactly matches the current launch token published in `dsh-web-info.json` (and appears exactly once) before forwarding: stale, wrong, or repeated tokens get **401 `token-invalid-or-expired`** on both HTTP and WebSocket upgrades (and never bypass the short-token gate). Normal logged-in sessions visiting without `token` are unaffected.
 
 ## New users: one-click setup
 

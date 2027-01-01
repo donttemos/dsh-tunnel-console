@@ -197,17 +197,27 @@ function hasDshAuthCookie(req) {
 // always work without a short token.
 function bypassShortToken(req, url) {
   if (hasDshAuthCookie(req)) return true
-  if (url.pathname === '/' && url.searchParams.has('token')) return true
+  if (url.pathname === '/' && isCurrentLaunchToken(url.searchParams.get('token'))) return true
   if (/^\/pairing\//.test(url.pathname)) return true
   return false
 }
 
 function launchToken() {
   try {
-    return JSON.parse(readFileSync(WEB_INFO_PATH, 'utf8'))?.token ?? ''
+    return String(JSON.parse(readFileSync(WEB_INFO_PATH, 'utf8'))?.token ?? '').trim()
   } catch {
     return ''
   }
+}
+
+// Constant-time comparison against the current published launch token.
+// Stale/rotated tokens must not pass even if the browser holds an old dsh-auth cookie.
+function isCurrentLaunchToken(candidate) {
+  const expected = launchToken()
+  if (!expected || typeof candidate !== 'string' || !candidate) return false
+  const a = Buffer.from(candidate, 'utf8')
+  const b = Buffer.from(expected, 'utf8')
+  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 // Outer edge is Cloudflare HTTPS while local proxy is plain HTTP.
@@ -401,6 +411,18 @@ const server = http.createServer((req, res) => {
     })
     return
   }
+  // Reject stale / invalid / repeated ?token= values up front with 401.
+  // Without this, DSH exchanges an existing dsh-auth cookie (303 -> ./) and lets
+  // an expired or rotated long-token link into the app anyway.
+  const tokenUrl = new URL(req.url, 'http://localhost')
+  if (tokenUrl.searchParams.has('token')) {
+    const tokens = tokenUrl.searchParams.getAll('token')
+    if (tokens.length !== 1 || !isCurrentLaunchToken(tokens[0])) {
+      res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+      res.end('token-invalid-or-expired')
+      return
+    }
+  }
   const state = shortState()
   if (handleShortTokenRoute(req, res, state)) return
   const url = new URL(req.url, 'http://localhost')
@@ -502,6 +524,15 @@ const server = http.createServer((req, res) => {
 })
 
 server.on('upgrade', (req, clientSocket, head) => {
+  const wsUrl = new URL(req.url, 'http://localhost')
+  if (wsUrl.searchParams.has('token')) {
+    const tokens = wsUrl.searchParams.getAll('token')
+    if (tokens.length !== 1 || !isCurrentLaunchToken(tokens[0])) {
+      clientSocket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+      clientSocket.destroy()
+      return
+    }
+  }
   const state = shortState()
   const upgradeIp = clientIp(req)
   const cookieNames = String(req.headers.cookie ?? '').split(';').map(part => part.trim().split('=')[0]).filter(Boolean).join(',')
