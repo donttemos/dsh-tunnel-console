@@ -757,7 +757,7 @@ function cloudflaredProcessAsync() {
   return psAsync(
     `$cf=Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" | Where-Object { $_.CommandLine -like '*config.yml*' -or $_.CommandLine -like '*--token*' } | Select-Object -First 1; ` +
     `if($cf){ "CF_PID=$($cf.ProcessId) CF_CMD=$($cf.CommandLine)" }`,
-    4000,
+    10000,
   )
 }
 
@@ -900,8 +900,11 @@ async function cloudflaredState(options = {}) {
   const cfg = join(homedir(), '.cloudflared', 'config.yml')
   let cfPid = 0
   let cfCmd = ''
+  let queryError = null
   if (platform() === 'win32') {
-    const parsed = options.process ?? parseProcessState(await cloudflaredProcessAsync(), 'CF')
+    const probe = options.process ?? await cloudflaredProcessAsync()
+    if (!options.process && probe?.error) queryError = probe.error
+    const parsed = parseProcessState(probe, 'CF')
     cfPid = parsed.pid
     cfCmd = parsed.cmd
   }
@@ -909,6 +912,7 @@ async function cloudflaredState(options = {}) {
   return {
     running: cfPid > 0,
     pid: cfPid || null,
+    queryError,
     executable: exe,
     runningExecutable: runningExecutableOf(cfCmd),
     config: cfg,
@@ -959,6 +963,7 @@ async function stopProxy() {
 async function startCloudflared(managedToken = null, protocol = DEFAULT_TUNNEL_PROTOCOL) {
   const state = await cloudflaredState()
   if (state.running) return { started: false, already: true, pid: state.pid }
+  if (state.queryError) return { started: false, error: 'process-query-failed', message: `进程状态探测超时（${state.queryError}），为避免重复启动已中止；请稍后重试` }
   if (!state.executable) return { started: false, error: 'executable-not-found' }
   const token = typeof managedToken === 'string' && managedToken.trim() ? managedToken.trim() : ''
   if (!token && !existsSync(state.config)) return { started: false, error: 'config-not-found' }
@@ -1999,7 +2004,12 @@ export function apply(ctx, config) {
       }
       let state
       let failureReason = ''
-      if (!proc.running) {
+      if (!proc.running && proc.queryError) {
+        // A timed-out CIM query is not proof that cloudflared exited; do not
+        // raise a false "process not running" alert or trigger a duplicate spawn.
+        state = 'unknown'
+        failureReason = `进程探测失败（${proc.queryError}），暂不判定为断开`
+      } else if (!proc.running) {
         state = 'down'
         failureReason = 'cloudflared 进程未运行'
       } else if (api.available && api.activeConnections === 0) {
@@ -2163,7 +2173,7 @@ export function apply(ctx, config) {
   const refreshCfProcess = () => {
     if (cfProcessInflight) return cfProcessInflight
     cfProcessInflight = cloudflaredProcessAsync().then(process => {
-      cfProcessCache = { at: Date.now(), process }
+      if (!process?.error) cfProcessCache = { at: Date.now(), process }
       return process
     }).finally(() => { cfProcessInflight = null })
     return cfProcessInflight
