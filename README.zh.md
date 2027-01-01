@@ -8,7 +8,13 @@
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-**当前版本：1.2.26**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+**当前版本：1.2.27**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+
+- **临时链接（v1.2.27）**：`temp-link-add [分钟] [备注]`（默认 30 分钟，支持 1–10080 分钟）生成形如 `https://<主域名>/__temp/<随机密钥>` 的临时免密链接，可在「临时链接」卡片一键生成、复制、续期、停用或删除（默认显示在「网页短令牌」卡片下方）。
+  - **真过期、可吊销**：访客打开链接后只拿到插件签发的 `HttpOnly` 会话 Cookie（`dsh_temp`），**绝不会拿到长期令牌或 30 天的 `dsh-auth` Cookie**。上游 DSH 会话 Cookie 由源站代理在服务端内存里保管，并在每次请求（含 API 与 WebSocket）时注入上游，同时拦截上游下发的 `dsh-auth` Set-Cookie。
+  - 每次请求都会实时检查链接是否过期、停用或被删除：到期、点「停用」或「删除」后，访客下一次请求立即返回 `401 temp-link-expired-or-invalid` 并清除临时 Cookie，不留长期会话。
+  - 相关命令：`temp-link-add`、`temp-link-list`、`temp-link-delete`、`temp-link-toggle`、`temp-link-renew`；状态接口含 `tempLinks` 列表。
+
 
 ## 新用户：一键配置
 

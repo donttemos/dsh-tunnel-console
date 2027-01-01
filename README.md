@@ -8,7 +8,10 @@
 
 DSH Tunnel Console is a DSH bundle plugin (npm package `dsh-tunnel-console`). It brings Cloudflare Tunnel and ZeroNews installation, authorization and tunnel management, plus the local reverse proxy, trusted-host sync, and time-limited public access gate needed for DSH Web, into the plugin detail page and **Settings → DSH Tunnel Console**.
 
-**Current version: 1.2.26** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+**Current version: 1.2.27** (GitHub: <https://github.com/donttemos/dsh-tunnel-console>)
+
+- **Temporary links (v1.2.27)**: `temp-link-add [minutes] [note]` (default 30 min) generates shareable links `https://<primary-domain>/__temp/<secret>` via the “Temporary links” card (below Web access codes). Visitors receive only an `HttpOnly` session cookie (`dsh_temp`) and never see the long token or a 30-day `dsh-auth` cookie; upstream cookies stay in proxy memory and are injected per request (including WebSockets) with `dsh-auth` Set-Cookie stripped. Expiry, disable, or delete immediately revokes sessions (`401 temp-link-expired-or-invalid`). Commands: `temp-link-add` / `temp-link-list` / `temp-link-delete` / `temp-link-toggle` / `temp-link-renew`.
+
 
 ## Security fix in v1.2.26 (old long-token links)
 

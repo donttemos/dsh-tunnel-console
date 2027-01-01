@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { spawnSync } from 'node:child_process'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, readFileSync, watchFile, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, watchFile, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -13,6 +13,8 @@ const SHORT_TOKEN_PATH = join(homedir(), '.dsh', 'dsh-web-short-tokens.json')
 const SECRET_PATH = join(homedir(), '.dsh', 'dsh-web-short-secret')
 const PAIRING_IP_PATH = join(homedir(), '.dsh', 'dsh-pairing-ips.json')
 const COOKIE = 'dsh_short'
+const TEMP_COOKIE = 'dsh_temp'
+const TEMP_LINKS_PATH = join(homedir(), '.dsh', 'dsh-web-temp-links.json')
 
 function portFromWebInfo() {
   try {
@@ -179,6 +181,168 @@ function tokenForRequest(req, state) {
   const given = Buffer.from(sig)
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
   return state.tokens.find(item => item.code === code) || null
+}
+
+// ---- Temporary access links (/__temp/<secret>) ----
+// Browsers ONLY ever receive our HttpOnly dsh_temp cookie — never the long token
+// or a 30-day dsh-auth cookie. Upstream session cookies stay in proxy memory and
+// are injected on each request, so expiry/disable/delete takes effect immediately.
+let tempLinksCache = { mtimeMs: -1, items: [] }
+function readTempLinks() {
+  try {
+    const st = statSync(TEMP_LINKS_PATH)
+    if (st.mtimeMs !== tempLinksCache.mtimeMs) {
+      const parsed = JSON.parse(readFileSync(TEMP_LINKS_PATH, 'utf8'))
+      tempLinksCache = { mtimeMs: st.mtimeMs, items: Array.isArray(parsed?.items) ? parsed.items : [] }
+    }
+    return tempLinksCache.items
+  } catch {
+    return []
+  }
+}
+
+function tempSignature(link) {
+  return createHmac('sha256', SIGNING_SECRET).update('temp-link-session|' + String(link.token)).digest('hex')
+}
+
+function tempCookieValue(link) {
+  return `${link.id}.${tempSignature(link)}`
+}
+
+function tempCookieHeader(link) {
+  const maxAge = Math.max(1, Math.floor((Date.parse(link.expiresAt) - Date.now()) / 1000))
+  return `${TEMP_COOKIE}=${encodeURIComponent(tempCookieValue(link))}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`
+}
+
+const tempClearCookieHeader = () => `${TEMP_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`
+
+function tempSessionForRequest(req) {
+  const raw = String(req.headers.cookie ?? '')
+  const part = raw.split(';').map(s => s.trim()).find(s => s.startsWith(`${TEMP_COOKIE}=`))
+  if (!part) return { link: null, badCookie: false }
+  let value
+  try { value = decodeURIComponent(part.slice(TEMP_COOKIE.length + 1)) } catch { return { link: null, badCookie: true } }
+  const dot = value.indexOf('.')
+  if (dot <= 0) return { link: null, badCookie: true }
+  const id = value.slice(0, dot)
+  const sig = value.slice(dot + 1)
+  const link = readTempLinks().find(item => String(item.id) === id)
+  if (!link) return { link: null, badCookie: true }
+  const expected = Buffer.from(tempSignature(link), 'utf8')
+  const given = Buffer.from(sig, 'utf8')
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return { link: null, badCookie: true }
+  if (link.active === false || !link.expiresAt || Date.parse(link.expiresAt) <= Date.now()) {
+    return { link: null, badCookie: true }
+  }
+  return { link, cookieValue: value, badCookie: false }
+}
+
+function markTempVisited(linkId) {
+  try {
+    const parsed = JSON.parse(readFileSync(TEMP_LINKS_PATH, 'utf8'))
+    const items = Array.isArray(parsed?.items) ? parsed.items : []
+    const hit = items.find(item => String(item.id) === String(linkId))
+    if (!hit) return
+    hit.visits = (Number(hit.visits) || 0) + 1
+    hit.lastVisitedAt = new Date().toISOString()
+    writeFileSync(TEMP_LINKS_PATH, JSON.stringify({ ...parsed, items }, null, 2))
+    tempLinksCache = { mtimeMs: -1, items: [] }
+  } catch {}
+}
+
+const tempUpstreamCookies = new Map()
+
+function mintUpstreamCookie(cb) {
+  const token = launchToken()
+  if (!token) { cb(new Error('launch-token-unavailable'), null); return }
+  const upstreamHost = `${TARGET_HOST}:${targetPort}`
+  const req = http.request({
+    host: '127.0.0.1', port: targetPort, method: 'GET',
+    path: '/?token=' + encodeURIComponent(token),
+    headers: { host: upstreamHost, connection: 'close' },
+    timeout: 8000,
+  }, res => {
+    const setCookies = res.headers['set-cookie'] ?? []
+    const list = Array.isArray(setCookies) ? setCookies : [setCookies]
+    const pair = list.map(c => String(c).split(';')[0]).find(c => c.startsWith('dsh-auth-'))
+    res.resume()
+    res.on('end', () => {
+      if (!pair) { cb(new Error('mint-failed-status-' + (res.statusCode ?? 0)), null); return }
+      cb(null, pair)
+    })
+  })
+  req.on('timeout', () => req.destroy(new Error('mint-timeout')))
+  req.on('error', err => cb(err, null))
+  req.end()
+}
+
+function ensureUpstreamCookie(linkId, cb) {
+  if (tempUpstreamCookies.has(linkId)) { cb(null, tempUpstreamCookies.get(linkId)); return }
+  mintUpstreamCookie((err, pair) => {
+    if (pair) tempUpstreamCookies.set(linkId, pair)
+    cb(err, pair)
+  })
+}
+
+function tempUpstreamHeaders(req, cookiePair) {
+  const h = cleanHeaders(req.headers)
+  // Pin Host to loopback so the upstream dsh-auth cookie's authority matches
+  // every request for this temp session and loopback Host is always trusted.
+  h.host = `${TARGET_HOST}:${targetPort}`
+  if (h.origin) h.origin = `http://${h.host}`
+  h.cookie = cookiePair
+  return h
+}
+
+function stripDshAuthFromHeaders(headers) {
+  const out = { ...headers }
+  if (out['set-cookie']) {
+    const list = (Array.isArray(out['set-cookie']) ? out['set-cookie'] : [out['set-cookie']])
+      .filter(c => !String(c).trim().toLowerCase().startsWith('dsh-auth-'))
+    if (list.length) out['set-cookie'] = list
+    else delete out['set-cookie']
+  }
+  return out
+}
+
+function respondTempInvalid(req, res) {
+  res.writeHead(401, {
+    'content-type': 'text/plain; charset=utf-8',
+    'cache-control': 'no-store',
+    'set-cookie': tempClearCookieHeader(),
+  })
+  res.end('temp-link-expired-or-invalid')
+}
+
+function forwardWithTempSession(req, res, link, cookiePair, allowRetry) {
+  const up = http.request({
+    hostname: TARGET_HOST,
+    port: targetPort,
+    method: req.method,
+    path: req.url,
+    headers: tempUpstreamHeaders(req, cookiePair),
+  }, upRes => {
+    if (upRes.statusCode === 401 && allowRetry && (req.method === 'GET' || req.method === 'HEAD')) {
+      upRes.resume()
+      tempUpstreamCookies.delete(link.id)
+      mintUpstreamCookie((err, freshPair) => {
+        if (err || !freshPair) { respondTempInvalid(req, res); return }
+        tempUpstreamCookies.set(link.id, freshPair)
+        forwardWithTempSession(req, res, link, freshPair, false)
+      })
+      return
+    }
+    const headers = stripDshAuthFromHeaders(upRes.headers)
+    res.writeHead(upRes.statusCode ?? 502, headers)
+    upRes.pipe(res)
+  })
+  up.on('error', err => {
+    if (!res.headersSent) {
+      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end(`temp proxy error: ${err.message}`)
+    } else res.destroy()
+  })
+  req.pipe(up)
 }
 
 // DSH's own credentials are alternative access methods: a valid DSH session
@@ -423,9 +587,56 @@ const server = http.createServer((req, res) => {
       return
     }
   }
+  // Temporary link entry: https://<domain>/__temp/<secret>
+  if (requested.pathname.startsWith('/__temp/')) {
+    const m = /^\/__temp\/([A-Za-z0-9_-]{20,128})$/.exec(requested.pathname)
+    if (m && req.method === 'GET') {
+      const presented = Buffer.from(m[1], 'utf8')
+      const link = readTempLinks().find(item => {
+        const a = Buffer.from(String(item.token ?? ''), 'utf8')
+        return a.length === presented.length && a.length > 0 && timingSafeEqual(a, presented)
+      })
+      if (!link || link.active === false || !link.expiresAt || Date.parse(link.expiresAt) <= Date.now()) {
+        respondTempInvalid(req, res)
+        return
+      }
+      ensureUpstreamCookie(link.id, (err) => {
+        if (err) {
+          res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+          res.end('temp-upstream-session-unavailable')
+          return
+        }
+        markTempVisited(link.id)
+        res.writeHead(302, {
+          location: '/',
+          'set-cookie': tempCookieHeader(link),
+          'cache-control': 'no-store',
+          'referrer-policy': 'no-referrer',
+        })
+        res.end()
+      })
+      return
+    }
+    respondTempInvalid(req, res)
+    return
+  }
+
   const state = shortState()
   if (handleShortTokenRoute(req, res, state)) return
   const url = new URL(req.url, 'http://localhost')
+  const tempSession = tempSessionForRequest(req)
+  const hasOtherCredential = hasDshAuthCookie(req) || Boolean(tokenForRequest(req, state))
+  if (tempSession.badCookie && !hasOtherCredential) {
+    respondTempInvalid(req, res)
+    return
+  }
+  if (tempSession.link) {
+    ensureUpstreamCookie(tempSession.link.id, (err, pair) => {
+      if (err || !pair) { respondTempInvalid(req, res); return }
+      forwardWithTempSession(req, res, tempSession.link, pair, true)
+    })
+    return
+  }
   // Optional short-token gate: only anonymous visitors are asked for a short
   // token when active short tokens exist. Long-token links, device pairing
   // paths and existing DSH sessions bypass it, so users may choose any one of
@@ -534,22 +745,29 @@ server.on('upgrade', (req, clientSocket, head) => {
     }
   }
   const state = shortState()
+  const tempWs = tempSessionForRequest(req)
   const upgradeIp = clientIp(req)
   const cookieNames = String(req.headers.cookie ?? '').split(';').map(part => part.trim().split('=')[0]).filter(Boolean).join(',')
   const upgradeToken = tokenForRequest(req, state)
-  if (state.tokens.length > 0 && !bypassShortToken(req, new URL(req.url, 'http://localhost')) && !upgradeToken) {
+  if (tempWs.badCookie && !hasDshAuthCookie(req)) {
+    clientSocket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+    clientSocket.destroy()
+    return
+  }
+  if (state.tokens.length > 0 && !tempWs.link && !bypassShortToken(req, new URL(req.url, 'http://localhost')) && !upgradeToken) {
     console.log(`upgrade denied short-token ip=${upgradeIp} cookies=${cookieNames || '-'}`)
     clientSocket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
     clientSocket.destroy()
     return
   }
+  const openUpstream = (upHeaders) => {
   let upSocket
   const upstream = http.request({
     hostname: TARGET_HOST,
     port: targetPort,
     method: req.method,
     path: req.url,
-    headers: cleanHeaders(req.headers),
+    headers: upHeaders,
   })
   upstream.on('upgrade', (upRes, upstreamSocket, upHead) => {
     console.log(`upgrade ok ${req.url} ip=${upgradeIp} cookies=${cookieNames || '-'}`)
@@ -601,6 +819,18 @@ server.on('upgrade', (req, clientSocket, head) => {
   })
   if (head?.length) upstream.write(head)
   upstream.end()
+}
+  if (tempWs.link) {
+    ensureUpstreamCookie(tempWs.link.id, (err, pair) => {
+      if (err || !pair) {
+        try { clientSocket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); clientSocket.destroy() } catch {}
+        return
+      }
+      openUpstream(tempUpstreamHeaders(req, pair))
+    })
+    return
+  }
+  openUpstream(cleanHeaders(req.headers))
 })
 
 server.listen(LISTEN_PORT, '127.0.0.1', () => {
