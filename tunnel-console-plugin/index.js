@@ -770,6 +770,16 @@ function parseProcessState(result, prefix) {
   }
 }
 
+function processProbeError(result) {
+  if (!result) return null
+  if (result.error) return String(result.error)
+  if (typeof result.status === 'number' && result.status !== 0) {
+    const detail = String(result.stderr ?? '').trim().slice(0, 120)
+    return `powershell-exit-${result.status}${detail ? `: ${detail}` : ''}`
+  }
+  return null
+}
+
 function runningExecutableOf(commandLine) {
   const match = /^"([^"]+)"\s/.exec(commandLine) ?? /^(\S+)\s/.exec(commandLine)
   return match?.[1]?.replace(/^"|"$/g, '') || ''
@@ -903,10 +913,11 @@ async function cloudflaredState(options = {}) {
   let queryError = null
   if (platform() === 'win32') {
     const probe = options.process ?? await cloudflaredProcessAsync()
-    if (!options.process && probe?.error) queryError = probe.error
     const parsed = parseProcessState(probe, 'CF')
     cfPid = parsed.pid
     cfCmd = parsed.cmd
+    const probeErr = processProbeError(probe)
+    if (probeErr) queryError = probeErr
   }
   const cf = readCloudflareConfig()
   return {
@@ -1929,8 +1940,10 @@ export function apply(ctx, config) {
       if (provider === 'zn') return await runZeroNewsHealth(provider, now, heal)
       const managed = await readManagedTunnel().catch(() => null)
       const cfg = readCloudflareConfig()
-      let proc = { running: false }
-      try { proc = await cloudflaredState() } catch {}
+      let proc = { running: false, queryError: null }
+      try { proc = await cloudflaredState() } catch (probeError) {
+        proc = { running: false, queryError: probeError?.message ?? String(probeError) }
+      }
       const tunnelId = managed?.tunnelId || cfg.tunnel || ''
       const preferred = normalizeTunnelProtocol(config.tunnelProtocol)
       const observed = detectObservedTunnelProtocol()
@@ -2119,6 +2132,7 @@ export function apply(ctx, config) {
         provider: 'cf',
         capabilities: { provider: 'cf', activeConnections: true, protocolSwitch: true, selfHeal: true, selfHealKind: 'restart-tunnel', label: 'Cloudflare 边缘连接' },
         state,
+        stateReason: failureReason || null,
         checkedAt: now,
         lastHealthyAt: state === 'healthy' ? now : (prev.lastHealthyAt ?? 0),
         processRunning: Boolean(proc.running),
@@ -2173,7 +2187,7 @@ export function apply(ctx, config) {
   const refreshCfProcess = () => {
     if (cfProcessInflight) return cfProcessInflight
     cfProcessInflight = cloudflaredProcessAsync().then(process => {
-      if (!process?.error) cfProcessCache = { at: Date.now(), process }
+      if (!processProbeError(process)) cfProcessCache = { at: Date.now(), process }
       return process
     }).finally(() => { cfProcessInflight = null })
     return cfProcessInflight
@@ -2195,17 +2209,8 @@ export function apply(ctx, config) {
           znExe ? runAsync(znExe, ['status', '--json'], 4000) : Promise.resolve(null),
         ])
         : Promise.resolve(null)
-      // The CIM query costs ~1s; serve cached process state on light polls and
-      // refresh it in the background so status responds in milliseconds locally.
-      let cfProcess
-      if (force) cfProcess = await refreshCfProcess()
-      else if (!cfProcessCache) {
-        void refreshCfProcess().catch(() => {})
-        cfProcess = { stdout: '' }
-      } else {
-        cfProcess = cfProcessCache.process
-        if (now - cfProcessCache.at >= PROCESS_TTL_MS) void refreshCfProcess().catch(() => {})
-      }
+      // v1.2.25: status() always uses a live cloudflaredState() probe below and never
+      // reads cfProcessCache — a stale empty probe must never show a live tunnel as stopped.
       const [tokens, probes, managed] = await Promise.all([listTokens(), probesPromise, readManagedTunnel()])
       const savedHosts = (Array.isArray(config.domains) ? config.domains : [])
         .filter(item => item && item.provider === 'cf' && typeof item.domain === 'string' && item.domain.trim())
@@ -2240,12 +2245,8 @@ export function apply(ctx, config) {
           znStatus: znProbe ? (znProbe.json ?? { stdout: znProbe.stdout.trim(), stderr: znProbe.stderr.trim(), error: znProbe.error }) : null,
         }
       }
-      const cfProcessState = parseProcessState(cfProcess, 'CF')
       const [cfProxy, cfTunnel] = await Promise.all([
         proxyState(),
-        // Use a live process probe here: a cached empty CIM result from a
-        // transient outage can otherwise make the panel show "stopped" while
-        // cloudflared is running with active edge connections.
         cloudflaredState(),
       ])
       const runningOutdated = Boolean(
@@ -3436,7 +3437,7 @@ export function apply(ctx, config) {
       const text = result.state === 'healthy'
         ? `隧道健康：活跃连接 ${result.activeConnections}，节点 ${(result.colos ?? []).join('/') || '—'}，协议 ${result.protocol?.effective ?? '—'}`
         : result.state === 'unknown'
-          ? `无法确认活跃连接：${result.apiError || '未知原因'}；进程${result.processRunning ? '运行中' : '未运行'}`
+          ? `状态待确认：${result.stateReason || result.apiError || '暂无法判定'}（不会触发自愈重启）`
           : `隧道异常（${result.state}）：${result.alert?.message || result.apiError || '无活跃连接'}`
       return ok(text)
     },

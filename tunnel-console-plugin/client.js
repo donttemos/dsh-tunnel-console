@@ -114,6 +114,7 @@ window.__ModuleLoader__.load({
     "hlSub": "Low-frequency active connection checks, protocol switching, self-healing and alerts.",
     "hlHealthy": "Healthy",
     "hlRecovering": "Connecting…",
+    "svcProbeFailed": "Probe timeout (unknown)",
     "lanTitle": "LAN Free Access",
     "lanBarDirectLabel": "Sidebar browser direct input: type private address and press Enter",
     "lanBarDirectHint": "In the right “Browser” panel type 127.0.0.1:3000, localhost:8080 or 192.168.x.x:port (fullwidth colon also accepted) and press Enter — it opens through the tunnel automatically. Public sites are not affected.",
@@ -426,6 +427,7 @@ window.__ModuleLoader__.load({
     "hlSub": "低频检测活跃边缘连接，支持协议切换、自愈与异常告警。",
     "hlHealthy": "运行健康",
     "hlRecovering": "重连中",
+    "svcProbeFailed": "探测超时·状态未知",
     "lanTitle": "内网自由访问",
     "lanBarDirectLabel": "侧边栏地址栏直接输入内网地址自动走隧道",
     "lanBarDirectHint": "在右侧「浏览器」地址栏直接输入 127.0.0.1:3000、localhost:8080、192.168.x.x:端口（支持中文全角冒号：）回车即可打开，无需复制链接；公网网址不受影响。",
@@ -1090,7 +1092,7 @@ window.__ModuleLoader__.load({
       const web = status?.web ?? {}
       const webTokens = Array.isArray(status?.webTokens) ? status.webTokens : []
       const proxyLabel = proxy.running ? t('svcRunning') : proxy.listening ? t('svcOccupied') : t('svcStopped')
-      const tunnelLabel = tunnel.running ? t('svcRunning') : t('svcStopped')
+      const tunnelLabel = tunnel.running ? t('svcRunning') : (tunnel.queryError ? t('svcProbeFailed') : t('svcStopped'))
       const autostartLabel = autostart.enabled ? t('svcEnabled') : t('svcDisabled')
       const rows = [
         {
@@ -1733,7 +1735,17 @@ window.__ModuleLoader__.load({
         setMessage('')
         try {
           const text = await call(ctx, sessionId, action, t)
-          setMessage(text && !String(text).trim().startsWith('{') ? text : t('done'))
+          if (text && !String(text).trim().startsWith('{')) {
+            setMessage(text)
+          } else if (text) {
+            try {
+              const parsed = JSON.parse(text)
+              const errItem = Array.isArray(parsed) ? parsed.find(x => x && x.error) : (parsed?.started?.error ? parsed.started : (parsed?.error ? parsed : null))
+              setMessage(errItem ? (t('errorPrefix') + (errItem.message || errItem.error || '')) : (parsed?.cloudflared?.error || t('done')))
+            } catch { setMessage(t('done')) }
+          } else {
+            setMessage(t('done'))
+          }
         } catch (error) {
           setMessage(t('errorPrefix') + (error?.message ?? String(error)))
         } finally {
