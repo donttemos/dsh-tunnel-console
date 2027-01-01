@@ -64,6 +64,22 @@
 - **根因**：Web profile 的侧边栏浏览器是远程用户浏览器内的 iframe，不代理请求；内网地址解析在远程客户端，且 HTTPS 页面拦截混合内容与 private-network 请求；同时地址解析器拒绝 DSH 应用自身 origin。
 - **处理原则**：单条固定 `lan.<domain>` ingress + 宿主机动态代理，目标地址写在 URL 路径里由宿主机解析；授权绑定 DSH 已登录 owner 会话；代理目标仅限内网网段（公网地址一律拒绝，避免开放代理）。完整设计见 [内网自由访问开发文档](./lan-access-design.zh.md)。
 
+### 2.9 `cloudflared` 进程误判导致「反复自己关闭」与重复实例（1.2.23 → 1.2.24）
+
+- **现象**：面板每隔一两个小时报一次 `cloudflared 进程未运行`（`healthy → down`），随后又自动恢复；用户 perception 为隧道「老是自己关闭」。实际最早的 `cloudflared` 进程连续运行数小时从未退出，但进程数逐渐累积到 2–3 个。
+- **根因**：`cloudflaredProcessAsync()` 用 PowerShell `Get-CimInstance Win32_Process` 探测进程，超时仅 **4000ms**。系统繁忙时 CIM 查询超时，`runAsync` 返回 `{ error: 'timeout', stdout: '' }`，`parseProcessState()` 得到 `pid=0`：
+  - `cloudflaredState()` 把「探测超时」当成「进程不存在」；
+  - `refreshCfProcess()` 还把空结果缓存 30 秒；
+  - `runTunnelHealthCheck()` 直接判 `down` 并告警「cloudflared 进程未运行」；
+  - 后续任意 `tunnel-start` / 启动器看到 `already:false`，就再 spawn 一个 `cloudflared`，导致多个实例并存、连接数叠加。
+  - 日志中的 `Error shutting down control stream: client disconnected / context canceled` 与 `Retrying connection in up to 2s` 只是单条连接重连，并非进程退出。
+- **修复（v1.2.24，`tunnel-console-plugin/index.js`）**：
+  1. `cloudflaredProcessAsync()` 的 `psAsync` 超时从 `4000` 提升到 `10000` ms。
+  2. `cloudflaredState()` 透传 `queryError`；`refreshCfProcess()` 在探测出错时**不缓存空结果**。
+  3. `runTunnelHealthCheck()` 遇到 `proc.queryError` 时判为 `unknown`（「进程探测失败，暂不判定为断开」），不再误报 `down` 或触发自愈重启。
+  4. `startCloudflared()` 在 `state.queryError` 时直接返回 `process-query-failed`，避免重复拉起实例。
+- **验收**：确认单实例 `cloudflared` 长时间连续运行；健康状态无「进程未运行」误报；`tunnel-start` 在进程已存在时稳定返回 `already:true`。
+
 ## 3. 版本演进速览
 
 | 版本 | 与排障相关的关键变化 |
@@ -74,6 +90,7 @@
 | `1.2.5` | 一键配置向导 `setup`；界面收敛，删手工 Token 输入 |
 | `1.2.6`–`1.2.8` | 短令牌闸门修正为长令牌/短令牌/设备配对三选一；升级后自动重启旧代理 |
 | `1.2.9` | 隧道活跃连接检测、默认 `protocol: http2`、协议切换、自愈与告警、低频缓存轮询 |
+| `1.2.24` | 修复 CIM 进程探测超时导致的「进程未运行」误报与 `cloudflared` 重复实例 |
 
 ## 4. 脱敏与隐私约定
 
