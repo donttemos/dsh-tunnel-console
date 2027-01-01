@@ -2243,7 +2243,10 @@ export function apply(ctx, config) {
       const cfProcessState = parseProcessState(cfProcess, 'CF')
       const [cfProxy, cfTunnel] = await Promise.all([
         proxyState(),
-        cloudflaredState({ process: cfProcessState }),
+        // Use a live process probe here: a cached empty CIM result from a
+        // transient outage can otherwise make the panel show "stopped" while
+        // cloudflared is running with active edge connections.
+        cloudflaredState(),
       ])
       const runningOutdated = Boolean(
         cfTunnel.runningExecutable && cfTunnel.executable
