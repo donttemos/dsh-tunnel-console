@@ -8,7 +8,7 @@
 
 DSH Tunnel Console 是一个 DSH bundle 插件（npm 包名 `dsh-tunnel-console`）。它把 Cloudflare Tunnel、ZeroNews 的安装、授权与隧道管理，以及 DSH Web 公网访问所需的反向代理、信任域和限时访问闸门，统一放到插件详情页和 **设置 → DSH Tunnel Console** 中。
 
-**当前版本：1.2.23**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
+**当前版本：1.2.24**（GitHub 仓库：<https://github.com/donttemos/dsh-tunnel-console>）
 
 ## 新用户：一键配置
 
@@ -73,6 +73,7 @@ pnpm add dsh-tunnel-console
 - **Cookie `Secure` 自动补齐**：外层经 Cloudflare HTTPS 访问（识别 `CF-Visitor` 或 `X-Forwarded-Proto`）时，本机代理会给短令牌 Cookie `dsh_short` 以及上游 DSH 下发的 `Set-Cookie` 自动补上 `; Secure`，防止误用 `http://` 导致 Cookie 泄露；本机纯 HTTP 回环访问不受影响。
 - **脱敏诊断包导出**：在「高级 / 诊断」→「运行配置（诊断）」点击「导出诊断包（脱敏）」，或执行 `diagnostics-export`。导出 JSON 包含版本、协议设置、健康状态摘要、最近健康事件、活跃连接节点（colo）、代理日志尾部与配置摘要；**自动剔除所有 token、`token=` 参数、Cookie 与长编码串**。
 
+> v1.2.24：修复 `cloudflared` 进程探测超时导致的「进程未运行」误报与重复启动实例：CIM 查询超时从 4s 提到 10s；探测超时的空结果不再缓存为「无进程」，健康检查将其判为 `unknown` 而非 `down`，`startCloudflared` 在探测超时时中止启动以避免重复实例。
 > v1.2.23：侧边栏直接输入拦截升级为 `window` 捕获阶段双监听（`keydown` Enter + `submit`），确保带 `http://` 前缀与不带协议内网地址一样被稳定拦截，并带连接提示与防重去抖。
 
 ## 内网自由访问（动态 HTTP 代理，v1.2.18）
